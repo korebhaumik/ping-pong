@@ -138,13 +138,16 @@ pub fn paint_indent_guides(
     let mut lines = galley.text().split('\n');
     let mut indent = indent_columns(lines.next().unwrap_or_default());
     let painter = ui.painter().with_clip_rect(clip);
+    let first_column = (((clip.left() - origin.x).max(0.0) / space) as usize / 2) * 2;
+    let last_column = ((clip.right() - origin.x).max(0.0) / space).ceil() as usize;
     for row in &galley.rows {
-        for column in (0..indent).step_by(2) {
-            let x = origin.x + column as f32 * space;
-            if x < clip.right() {
+        let top = origin.y + row.pos.y;
+        let bottom = top + row.size.y;
+        if top <= clip.bottom() && bottom >= clip.top() {
+            for column in (first_column..indent.min(last_column)).step_by(2) {
                 painter.vline(
-                    x,
-                    origin.y + row.pos.y..=origin.y + row.pos.y + row.size.y,
+                    origin.x + column as f32 * space,
+                    top..=bottom,
                     egui::Stroke::new(1.0_f32, crate::theme::BORDER),
                 );
             }
@@ -211,6 +214,27 @@ pub fn paint_caret_height(ui: &egui::Ui, output: &TextEditOutput, height: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn indentation_guides_only_paint_visible_rows_and_columns() {
+        let ctx = egui::Context::default();
+        crate::theme::setup(&ctx);
+        let source = format!("{}1\n{}", " ".repeat(2000), "  2\n".repeat(500));
+        let output = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let galley =
+                    ui.fonts_mut(|fonts| fonts.layout_job(crate::theme::code_job(&source, true)));
+                let origin = egui::pos2(8.0, 8.0);
+                let clip = egui::Rect::from_min_size(origin, egui::vec2(160.0, 41.0));
+                paint_indent_guides(ui, &galley, origin, clip);
+            });
+        });
+        let guides = output.shapes.iter().filter(|shape| matches!(shape.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == crate::theme::BORDER)).count();
+        assert!(
+            guides > 0 && guides < 24,
+            "Only a viewport's worth of guides should be submitted, got {guides}"
+        );
+    }
 
     #[test]
     fn hanging_wrap_preserves_text_colors_and_cursor_positions() {

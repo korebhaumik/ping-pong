@@ -1,5 +1,13 @@
-use super::*;
-use crate::model::Collection;
+//! Dialog drafts and submit/cancel behavior; edits stay temporary until confirmed.
+use super::{Action, PingPong, shortcut};
+use crate::{
+    model::{Collection, Pair, Request, Workspace},
+    theme::*,
+};
+use eframe::egui::{
+    self, Align, Color32, FontId, Frame, Layout, Margin, ScrollArea, Sense, Stroke, TextEdit, Vec2,
+};
+use std::time::Duration;
 
 pub(super) enum Dialog {
     Collection {

@@ -1,9 +1,12 @@
 //! Lossless JSON formatting and a cached, foldable response document.
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     fmt,
     ops::Range,
 };
+
+const MAX_PREVIEW_LINE_BYTES: usize = 16_384;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JsonError {
@@ -321,22 +324,57 @@ impl CodeDocument {
     pub fn line(&self, index: usize) -> &str {
         self.text[self.lines[index].clone()].trim_end_matches('\r')
     }
-    pub fn display_line(&self, index: usize) -> String {
+    pub fn display_line(&self, index: usize) -> Cow<'_, str> {
         if self.is_collapsed(index) {
-            format!(
+            Cow::Owned(format!(
                 "{} … {}",
                 self.line(index),
                 self.line(self.folds[&index]).trim_start()
-            )
+            ))
         } else {
-            self.line(index).to_owned()
+            Cow::Borrowed(self.line(index))
         }
+    }
+
+    /// Limit rendering work without changing the source used by Copy or Raw.
+    pub fn preview_line(&self, index: usize) -> Cow<'_, str> {
+        let value = self.display_line(index);
+        if value.len() <= MAX_PREVIEW_LINE_BYTES {
+            return value;
+        }
+        let mut end = MAX_PREVIEW_LINE_BYTES;
+        while !value.is_char_boundary(end) {
+            end -= 1;
+        }
+        Cow::Owned(format!(
+            "{} … [line preview clipped; copy for full content]",
+            &value[..end]
+        ))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_borrows_short_lines_and_clips_utf8_without_changing_source() {
+        let source = format!("short\n{}é🏓end", "x".repeat(MAX_PREVIEW_LINE_BYTES - 1));
+        let mut document = CodeDocument::default();
+        document.update(&source, false);
+        assert!(matches!(document.preview_line(0), Cow::Borrowed("short")));
+        let preview = document.preview_line(1);
+        assert!(preview.starts_with(&"x".repeat(MAX_PREVIEW_LINE_BYTES - 1)));
+        assert!(preview.ends_with(" … [line preview clipped; copy for full content]"));
+        assert!(!preview.contains('�'));
+        assert!(document.line(1).ends_with("é🏓end"));
+
+        document.update("{\n  \"items\": [\n    1\n  ]\n}", true);
+        document.toggle(1);
+        assert_eq!(document.preview_line(1), "  \"items\": [ … ]");
+        document.expand_all();
+        assert!(matches!(document.preview_line(1), Cow::Borrowed(_)));
+    }
     #[test]
     fn formatting_preserves_order_duplicate_members_and_numeric_literals() {
         let input = r#"{"z":123456789012345678901234567890,"a":1e400,"z":-0.00e+02,"s":"\u0061","empty":[]}"#;

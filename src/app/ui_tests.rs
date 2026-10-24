@@ -1,5 +1,6 @@
 //! Exercise real egui layout and pointer events without a desktop session.
 use super::*;
+use crate::model::{AuthKind, Pair};
 use egui::{
     Event, PointerButton, Pos2, RawInput, Rect, TextureId,
     epaint::{ClippedPrimitive, Primitive},
@@ -512,6 +513,7 @@ fn render_request_tools() {
         body,
         truncated: false,
         binary: false,
+        redirected: false,
         final_url: "https://api.example.com/v1/items".into(),
     });
     h.snapshot(Vec2::new(960.0, 800.0), "tools-json-wrap");
@@ -605,6 +607,50 @@ fn response_wrapping_fits_long_lines_and_preserves_the_document() {
 }
 
 #[test]
+fn wrapped_response_layout_tracks_width_source_and_display_scale() {
+    fn render(
+        ctx: &egui::Context,
+        document: &mut crate::json::CodeDocument,
+        width: f32,
+    ) -> std::sync::Arc<egui::Galley> {
+        let output = ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 800.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| code_view(ui, document, true));
+            },
+        );
+        output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text().contains("description") => {
+                    Some(text.galley.clone())
+                }
+                _ => None,
+            })
+            .expect("Wrapped response should be painted")
+    }
+    let ctx = egui::Context::default();
+    theme::setup(&ctx);
+    let source = format!("{{\"description\":\"{}\"}}", "long value ".repeat(60));
+    let mut document = crate::json::CodeDocument::default();
+    document.update(&source, true);
+    let narrow = render(&ctx, &mut document, 400.0);
+    let wide = render(&ctx, &mut document, 800.0);
+    assert!(wide.rows.len() < narrow.rows.len());
+    document.update(&source.replace("long", "new"), true);
+    let changed = render(&ctx, &mut document, 800.0);
+    assert!(changed.text().contains("new value"));
+    ctx.set_pixels_per_point(2.0);
+    let scaled = render(&ctx, &mut document, 800.0);
+    assert_eq!(scaled.pixels_per_point, 2.0);
+    assert_eq!(scaled.text(), changed.text());
+}
+
+#[test]
 fn url_caret_is_taller_than_code_text_without_filling_the_input() {
     let mut h = Harness::new();
     let size = Vec2::new(1380.0, 900.0);
@@ -672,6 +718,7 @@ fn render_json_layout_states() {
         size: body.len(),
         truncated: false,
         binary: false,
+        redirected: false,
         final_url: h.app.workspace.draft.url.clone(),
     });
     h.app.response_json = true;
@@ -800,6 +847,7 @@ fn render_workspace_states() {
         size: body.len(),
         truncated: false,
         binary: false,
+        redirected: false,
         final_url: h.app.workspace.draft.url.clone(),
     });
     h.app.request_tab = RequestTab::Headers;
