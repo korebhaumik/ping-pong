@@ -357,6 +357,7 @@ pub struct Response {
     pub truncated: bool,
     pub binary: bool,
     pub final_url: String,
+    pub redirected: bool,
 }
 
 impl Response {
@@ -375,12 +376,14 @@ pub fn http_client() -> Result<Client, String> {
         .map_err(|e| format!("Could not start the HTTP client: {e}"))
 }
 
-pub fn execute(client: &Client, request: &Request) -> Result<Response, String> {
-    let prepared = request.build(client)?;
+/// Execute an already validated request. Preparation happens once, before the worker starts.
+pub fn execute(client: &Client, prepared: reqwest::blocking::Request) -> Result<Response, String> {
+    let requested_url = prepared.url().clone();
     let start = Instant::now();
     let response = client.execute(prepared).map_err(request_error)?;
     let status = response.status();
     let final_url = response.url().to_string();
+    let redirected = response.url() != &requested_url;
     let headers = response
         .headers()
         .iter()
@@ -398,22 +401,30 @@ pub fn execute(client: &Client, request: &Request) -> Result<Response, String> {
         .map_err(|e| format!("Could not read the response: {e}"))?;
     let truncated = bytes.len() > MAX_RESPONSE_BYTES;
     bytes.truncate(MAX_RESPONSE_BYTES);
-    let binary = bytes.contains(&0) || std::str::from_utf8(&bytes).is_err();
-    let body = if binary {
-        "This response contains binary data. Text preview is unavailable.".into()
+    let size = bytes.len();
+    let text = if bytes.contains(&0) {
+        None
     } else {
-        String::from_utf8_lossy(&bytes).into_owned()
+        String::from_utf8(bytes).ok()
     };
+    let binary = text.is_none();
+    let mut body = text.unwrap_or_else(|| {
+        "This response contains binary data. Text preview is unavailable.".into()
+    });
+    // read_to_end can grow beyond the retained limit; do not keep that spare
+    // allocation alive for the lifetime of the displayed response.
+    body.shrink_to_fit();
     Ok(Response {
         status: status.as_u16(),
         reason: status.canonical_reason().unwrap_or("").into(),
         headers,
         body,
         elapsed_ms: start.elapsed().as_millis() as u64,
-        size: bytes.len(),
+        size,
         truncated,
         binary,
         final_url,
+        redirected,
     })
 }
 
@@ -720,6 +731,11 @@ pub fn format_size(size: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Exercise the same prepare-once boundary used by the application.
+    fn execute(client: &Client, request: &Request) -> Result<Response, String> {
+        super::execute(client, request.build(client)?)
+    }
 
     #[test]
     #[ignore = "Requires internet access to the sample HTTPS endpoint"]
@@ -1246,9 +1262,63 @@ mod tests {
 
     #[test]
     fn binary_responses_have_a_clear_text_notice() {
-        let (url, server) = serve_bytes(vec![0x89, b'P', b'N', b'G', 0, 0xff]);
+        for bytes in [vec![0x89, b'P', b'N', b'G', 0, 0xff], vec![0xff], vec![0]] {
+            let size = bytes.len();
+            let (url, server) = serve_bytes(bytes);
+            let response = execute(
+                &http_client().unwrap(),
+                &Request {
+                    url,
+                    ..Request::default()
+                },
+            )
+            .unwrap();
+            server.join().unwrap();
+            assert!(response.binary);
+            assert_eq!(response.size, size);
+            assert!(response.body.contains("binary data"));
+        }
+    }
+
+    #[test]
+    fn redirects_are_tracked_against_the_prepared_request() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            for response in [
+                "HTTP/1.1 302 Found\r\nLocation: /final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK",
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut buffer = [0; 4096];
+                assert!(stream.read(&mut buffer).unwrap() > 0);
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+        });
+        let client = Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
         let response = execute(
-            &http_client().unwrap(),
+            &client,
+            &Request {
+                url: format!("{base_url}/start"),
+                ..Request::default()
+            },
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert!(response.redirected);
+        assert_eq!(response.final_url, format!("{base_url}/final"));
+        assert_eq!(response.body, "OK");
+
+        let (url, server) = serve_bytes("café 🏓".as_bytes().to_vec());
+        let response = execute(
+            &client,
             &Request {
                 url,
                 ..Request::default()
@@ -1256,9 +1326,10 @@ mod tests {
         )
         .unwrap();
         server.join().unwrap();
-        assert!(response.binary);
-        assert_eq!(response.size, 6);
-        assert!(response.body.contains("binary data"));
+        assert!(!response.redirected);
+        assert!(!response.binary);
+        assert_eq!(response.body, "café 🏓");
+        assert_eq!(response.size, "café 🏓".len());
     }
 
     #[test]

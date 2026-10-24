@@ -16,11 +16,7 @@ serde_json = "1"
 png = "0.18"
 
 [profile.release]
-opt-level = 3
+opt-level = "s"
+codegen-units = 1
 lto = "thin"
 strip = true
-
-[package.metadata.bundle]
-name = "PingPong"
-identifier = "dev.pingpong.client"
-category = "Developer Tool"

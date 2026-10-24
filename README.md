@@ -43,9 +43,9 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --bin pingpong app::ui_tests::
 ```
 
-If Rust is installed locally in this project, first run `PROJECT_ROOT="$PWD"` and `. ./scripts/toolchain.sh`.
+If Rust is installed locally in this project, first run `PROJECT_ROOT="$PWD"` and `. ./scripts/toolchain.sh`. See [AGENTS.md](AGENTS.md) for architecture and contribution guidelines.
 
-[UI tests](.github/workflows/ui-tests.yml) run on every pull request targeting `main`. To block merging on failures, require the **UI tests (macOS)** status check in GitHub's branch protection or ruleset for `main`.
+[UI tests, formatting, Clippy, and unit/HTTP tests](.github/workflows/ui-tests.yml) run on every pull request targeting `main`. To block merging on failures, require the **UI tests (macOS)** status check in GitHub's branch protection or ruleset for `main`.
 
 ## Local data
 
