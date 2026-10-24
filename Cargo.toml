@@ -1,0 +1,26 @@
+[package]
+name = "pingpong"
+version = "0.1.0"
+edition = "2024"
+description = "A small, considered HTTP client."
+license = "MIT"
+rust-version = "1.88"
+
+[dependencies]
+eframe = { version = "=0.33.3", default-features = false, features = ["accesskit", "default_fonts", "glow", "persistence", "wayland", "x11"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "gzip"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+png = "0.18"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+
+[package.metadata.bundle]
+name = "PingPong"
+identifier = "dev.pingpong.client"
+category = "Developer Tool"
