@@ -30,7 +30,7 @@ impl PingPong {
             self.workspace.draft.collection_id = collection;
             ui.label(text("/", 16.0, DIM));
             let title_width = (ui.available_width()
-                - if self.workspace.dirty() { 298.0 } else { 202.0 })
+                - if self.workspace.dirty() { 294.0 } else { 202.0 })
             .max(200.0);
             let output = TextEdit::singleline(&mut self.workspace.draft.name)
                 .font(FontId::proportional(18.0))
@@ -40,9 +40,6 @@ impl PingPong {
                 .hint_text("Untitled request")
                 .show(ui);
             crate::editor::paint_caret(ui, &output, 18.0);
-            if self.workspace.dirty() {
-                pill(ui, "UNSAVED", AMBER, Color32::from_rgb(46, 39, 27));
-            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if action_button(ui, Icon::Save, "Save", false, 86.0)
                     .on_hover_text(shortcut("S"))
@@ -55,6 +52,9 @@ impl PingPong {
                     .clicked()
                 {
                     self.preview_curl(&self.workspace.draft.clone());
+                }
+                if self.workspace.dirty() {
+                    pill(ui, "UNSAVED", AMBER, Color32::from_rgb(46, 39, 27));
                 }
             });
         });
@@ -97,6 +97,28 @@ impl PingPong {
                             self.workspace.draft.collection_id,
                         );
                         let id = ui.make_persistent_id("url_input");
+                        let url_focused = ui.memory(|memory| memory.has_focus(id));
+                        let pasted = ui.input(|input| {
+                            if !url_focused { return None; }
+                            input.events.iter().find_map(|event| match event {
+                                egui::Event::Paste(value) if crate::curl::is_command(value) => Some(value.clone()),
+                                _ => None,
+                            })
+                        });
+                        if let Some(command) = pasted {
+                            ui.input_mut(|input| input.events.retain(|event| !matches!(event, egui::Event::Paste(value) if value == &command)));
+                            match crate::curl::parse(&command) {
+                                Ok(mut request) => {
+                                    request.id = self.workspace.draft.id;
+                                    request.name = self.workspace.draft.name.clone();
+                                    request.collection_id = self.workspace.draft.collection_id;
+                                    self.workspace.draft = request;
+                                    self.request_tab = if self.workspace.draft.body_kind == BodyKind::None { RequestTab::Params } else { RequestTab::Body };
+                                    self.notify("cURL imported. Review the request, then Send.");
+                                }
+                                Err(error) => self.notify(&format!("Could not import cURL: {error}")),
+                            }
+                        }
                         let completed =
                             crate::completion::before(ui, id, &mut self.workspace.draft.url);
                         let mut output = TextEdit::singleline(&mut self.workspace.draft.url)
@@ -105,7 +127,7 @@ impl PingPong {
                             .frame(false)
                             .margin(Margin::ZERO)
                             .vertical_align(Align::Center)
-                            .hint_text("https://api.example.com/v1/hello")
+                            .hint_text("Enter a URL or paste a cURL command")
                             .desired_width(ui.available_width().max(100.0))
                             .min_size(Vec2::new(0.0, 32.0))
                             .show(ui);

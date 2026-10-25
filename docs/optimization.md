@@ -1,5 +1,7 @@
 # Optimization verification
 
+These measurements describe optimization commit `59acb34`; later features may change artifact size.
+
 Baseline: `2fd62fe` on `main`. Measured on Apple Silicon macOS with Rust 1.99.1,
 using the same lockfile, embedded fonts, renderer, and dependency features.
 

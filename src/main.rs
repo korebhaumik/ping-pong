@@ -2,12 +2,15 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod collection;
 mod completion;
+mod curl;
 mod editor;
 mod json;
 mod model;
 mod template;
 mod theme;
+mod variable_view;
 
 use eframe::egui;
 

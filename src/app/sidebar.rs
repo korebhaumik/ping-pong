@@ -95,6 +95,9 @@ impl PingPong {
                                 if icon_button(ui, Icon::Plus, "New collection").clicked() {
                                     next_dialog = Some(Dialog::collection(None, ""));
                                 }
+                                if ui.button(text("Import", 11.0, MUTED)).clicked() {
+                                    next_dialog = Some(Dialog::Transfer(Box::new(super::collection_io::Transfer::import())));
+                                }
                             } else if !self.workspace.history.is_empty()
                                 && icon_button(ui, Icon::Trash, "Clear history").clicked()
                             {
@@ -252,6 +255,10 @@ impl PingPong {
                                         }
                                     }
                                     header.header_response.context_menu(|ui| {
+                                        if ui.button("Export collection…").clicked() {
+                                            next_dialog = Some(Dialog::Transfer(Box::new(super::collection_io::Transfer::export(&self.workspace, id))));
+                                            ui.close();
+                                        }
                                         if ui.button("New request").clicked() {
                                             next_action = Some(Action::New(id));
                                             ui.close();
