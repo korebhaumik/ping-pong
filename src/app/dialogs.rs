@@ -10,6 +10,7 @@ use eframe::egui::{
 use std::time::Duration;
 
 pub(super) enum Dialog {
+    Transfer(Box<super::collection_io::Transfer>),
     Collection {
         id: Option<u64>,
         name: String,
@@ -169,6 +170,7 @@ impl PingPong {
             let mut close = false;
             let popup_was_open = egui::Popup::is_any_open(ctx);
             let kind = match &dialog {
+                Dialog::Transfer(_) => "collection_transfer",
                 Dialog::Collection { .. } => "collection",
                 Dialog::SaveRequest { .. } => "save_request",
                 Dialog::Variables(_) => "variables",
@@ -180,8 +182,14 @@ impl PingPong {
             };
             egui::Modal::new(egui::Id::new("workspace_dialog").with(kind)).frame(modal_frame())
                 .backdrop_color(Color32::from_black_alpha(170)).show(ctx, |ui| {
-                ui.set_width(if matches!(dialog, Dialog::Curl { .. }) { (ctx.content_rect().width() - 100.0).min(760.0) } else if matches!(dialog, Dialog::Variables(_)) { 620.0 } else { 420.0 });
+                ui.set_width(if matches!(dialog, Dialog::Curl { .. }) { (ctx.content_rect().width() - 100.0).min(760.0) } else if matches!(dialog, Dialog::Variables(_) | Dialog::Transfer(_)) { (ctx.content_rect().width()-100.0).min(680.0) } else { 420.0 });
                 match &mut dialog {
+                    Dialog::Transfer(draft) => {
+                        close |= intro(ui, Icon::Folder, if draft.is_import() { "Import collection" } else { "Export collection" }, "Move collections between PingPong and Postman using JSON files.");
+                        let (done, message) = draft.show(ui, &mut self.workspace);
+                        close |= done;
+                        if let Some(message) = message { self.notify(&message); }
+                    }
                     Dialog::Curl { command, wrap } => {
                         close |= intro(ui, Icon::Copy, "cURL preview", "Review the command, then copy it when you're ready.");
                         match command {
@@ -258,8 +266,9 @@ impl PingPong {
                         });
                         ui.label(text(if draft.scope.is_some() { "Values here override workspace variables for this collection." } else { "Available to every request. Collection values take precedence." }, 11.5, DIM));
                         ui.add_space(8.0);
+                        let variables = crate::completion::variables_from_rows(&draft.global, draft.scope.and_then(|id| draft.collections.iter().find(|c|c.id==id)).map(|c|(c.name.as_str(),c.variables.as_slice())));
                         let rows = if let Some(collection) = draft.scope.and_then(|id| draft.collections.iter_mut().find(|c| c.id == id)) { &mut collection.variables } else { &mut draft.global };
-                        variable_table(ui, rows);
+                        variable_table(ui, rows, &variables);
                         inline_error(ui, draft.error.as_deref());
                         let (cancel, save) = footer(ui, "Save variables", false);
                         close |= cancel;
@@ -446,7 +455,11 @@ fn modal_button(
     )
 }
 
-fn variable_table(ui: &mut egui::Ui, rows: &mut Vec<Pair>) {
+fn variable_table(
+    ui: &mut egui::Ui,
+    rows: &mut Vec<Pair>,
+    variables: &[crate::completion::Variable],
+) {
     if rows
         .last()
         .is_none_or(|p| !p.key.is_empty() || !p.value.is_empty())
@@ -517,6 +530,7 @@ fn variable_table(ui: &mut egui::Ui, rows: &mut Vec<Pair>) {
                             .hint_text(text(hint, 12.0, DIM))
                             .show(&mut field_ui);
                         crate::editor::paint_caret(ui, &output, 12.0);
+                        crate::variable_view::annotate(ui, field, &output, variables);
                     }
                     let close = egui::Rect::from_center_size(
                         rect.right_center() - Vec2::new(19.0, 0.0),

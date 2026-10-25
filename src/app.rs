@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+mod collection_io;
 mod dialogs;
 mod request_editor;
 mod response_view;
@@ -432,10 +433,6 @@ impl PingPong {
                         {
                             self.open_variables(None);
                         }
-                        ui.add_space(8.0);
-                        pill(ui, "LOCAL", ACCENT, ACCENT_BG);
-                        let (dot, _) = ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
-                        ui.painter().circle_filled(dot.center(), 2.5, ACCENT);
                     });
                 });
                 let edge = ui.max_rect().expand2(Vec2::new(24.0, 14.0));

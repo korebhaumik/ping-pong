@@ -10,9 +10,22 @@ use std::{collections::BTreeMap, ops::Range};
 pub struct Variable {
     pub name: String,
     pub scope: String,
+    pub value: String,
 }
 
 pub fn variables(workspace: &Workspace, collection: Option<u64>) -> Vec<Variable> {
+    variables_from_rows(
+        &workspace.variables,
+        collection
+            .and_then(|id| workspace.collections.iter().find(|c| c.id == id))
+            .map(|c| (c.name.as_str(), c.variables.as_slice())),
+    )
+}
+
+pub fn variables_from_rows(
+    global: &[crate::model::Pair],
+    collection: Option<(&str, &[crate::model::Pair])>,
+) -> Vec<Variable> {
     let mut values = BTreeMap::new();
     let mut add = |rows: &[crate::model::Pair], scope: &str| {
         for row in rows
@@ -25,15 +38,14 @@ pub fn variables(workspace: &Workspace, collection: Option<u64>) -> Vec<Variable
                 Variable {
                     name,
                     scope: scope.to_owned(),
+                    value: row.value.clone(),
                 },
             );
         }
     };
-    add(&workspace.variables, "Workspace");
-    if let Some(collection) =
-        collection.and_then(|id| workspace.collections.iter().find(|c| c.id == id))
-    {
-        add(&collection.variables, &collection.name);
+    add(global, "Workspace");
+    if let Some((name, rows)) = collection {
+        add(rows, name);
     }
     values.into_values().collect()
 }
@@ -333,6 +345,7 @@ pub fn after_with_caret_height(
         }
     }
     ui.ctx().data_mut(|d| d.insert_temp(key, session));
+    crate::variable_view::annotate(ui, text, output, variables);
     let size = output
         .galley
         .job

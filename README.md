@@ -5,9 +5,9 @@ A minimal native HTTP client built with Rust, egui, and reqwest. Dark theme, Geo
 ## Features
 
 - HTTP requests with editable params, headers, JSON/text bodies, and authorization.
-- Collections, request reordering, search, and history.
-- Workspace and collection variables with `{{name}}` autocomplete; collection values override workspace values.
-- cURL preview and copying.
+- Collections, request reordering, search, history, and JSON import/export (PingPong or Postman v2).
+- Workspace and collection variables with `{{name}}` autocomplete, highlighting, and value tooltips; collection values override workspace values.
+- cURL preview/copying; paste a cURL command into the URL field to populate an editable request.
 - JSON validation, formatting, folding, syntax highlighting, and wrapping.
 - Collapsible sidebar, resizable response pane and table columns, and saved drafts.
 
@@ -21,6 +21,10 @@ Requires Rust 1.88 or newer.
 ```
 
 Shortcuts: **⌘/Ctrl + Enter** sends, **⌘/Ctrl + S** saves, **⌘/Ctrl + N** creates a request, **⌘/Ctrl + L** focuses the URL, and **⌘/Ctrl + B** toggles the sidebar.
+
+Use **Import** beside Collections to choose a file or paste JSON. Right-click a collection (including Unfiled) to export it. Imports create a new collection with fresh IDs and preserve the current draft; duplicate names get a numeric suffix. Files include collection variables and credentials, but exclude workspace variables. Postman folders become request-name prefixes; raw bodies and supported auth types are imported, while scripts are never executed.
+
+cURL paste supports inline URLs, methods, headers, cookies, Basic/Bearer auth, and text/JSON bodies, including common browser quoting. It never executes the command or sends automatically. Unsupported options and file-backed bodies produce an error without changing the draft.
 
 ## Build for macOS
 

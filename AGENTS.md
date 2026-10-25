@@ -22,11 +22,15 @@ easy to review. Prefer explicit ownership, small feature modules, and few depend
 - `src/app/response_view.rs`: response states, metadata, folding, and code rendering.
 - `src/app/sidebar.rs`: collections, history, search, and request drag-and-drop.
 - `src/app/dialogs.rs`: dialogs and their temporary edits; commit changes on submit.
+- `src/app/collection_io.rs`: collection transfer dialogs, bounded file IO, native chooser worker.
+- `src/collection.rs`: versioned PingPong collections and Postman JSON conversion; fresh IDs on import.
+- `src/curl.rs`: literal cURL parsing; never execute command text or read `@file` inputs.
 - `src/model.rs`: saved data, request preparation, HTTP execution, and workspace operations.
 - `src/template.rs`: variable validation/resolution and POSIX shell quoting.
 - `src/json.rs`: lossless JSON tokenization, validation, formatting, and fold metadata.
 - `src/editor.rs`: text layout, soft wrapping, indentation guides, and caret geometry.
 - `src/completion.rs`: scoped variable suggestions and editor keyboard handling.
+- `src/variable_view.rs`: variable reference highlights and scoped value tooltips, without changing layout.
 - `src/theme.rs`: fonts, colors, shared widgets, icons, and motion.
 - `src/app/ui_tests.rs`: headless egui interaction tests and optional rendered previews.
 
@@ -64,6 +68,12 @@ useful responsibility, not just to move a few lines out of a file.
 - Network work stays off the UI thread. Preserve TLS verification, gzip support,
   timeouts, redirect limits, response limits, and inspectable HTTP error responses.
 - Keep accessibility, fallback glyph coverage, focus behavior, and platform shortcuts.
+- Collection imports must validate before mutation, preserve drafts, and avoid replacing
+  existing collections. Export templates unchanged; workspace variables are not collection data.
+- Parse pasted cURL as data without spawning commands, following shell substitutions,
+  reading local body files, or sending automatically. Reject unrepresentable flags clearly.
+- Never nest egui context accessors (`input`, `memory`, `data`, etc.) inside another
+  accessor: the context lock is not reentrant. Read needed values before entering closures.
 
 ## UI conventions
 

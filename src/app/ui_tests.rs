@@ -318,6 +318,67 @@ fn sidebar_animation_reaches_the_requested_width_and_stops() {
 }
 
 #[test]
+fn sidebar_slides_without_hiding_or_reflowing_its_contents() {
+    let mut h = Harness::new();
+    h.ctx.style_mut(|style| style.animation_time = 0.3);
+    let size = Vec2::new(1380.0, 900.0);
+    h.frame(size, vec![]);
+    let (expanded, output) = h.frame(size, vec![]);
+    let title = |output: &egui::FullOutput| {
+        output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "Collections" => {
+                Some((text.pos, text.galley.size(), shape.clip_rect))
+            }
+            _ => None,
+        })
+    };
+    let (position, text_size, _) = title(&output).unwrap();
+    h.app.sidebar_collapsed = true;
+    let mut closing_widths = Vec::new();
+    for _ in 0..10 {
+        let (layout, output) = h.frame(size, vec![]);
+        let width = 248.0 - (layout.request.width() - expanded.request.width());
+        closing_widths.push(width);
+        if width > 0.0 {
+            let (sliding_position, sliding_size, clip) =
+                title(&output).expect("Sidebar contents must remain visible during the slide");
+            assert_eq!(sliding_size, text_size);
+            assert!((sliding_position.x - position.x - (width - 248.0)).abs() < 1.0);
+            assert!((clip.right() - width).abs() < 1.0);
+        }
+    }
+    // The final frame should ease into zero, without a leftover margin snapping shut.
+    let last_visible = closing_widths
+        .iter()
+        .rposition(|width| *width > 0.0)
+        .unwrap();
+    assert!(closing_widths[last_visible] < 12.0, "{closing_widths:?}");
+    assert_eq!(*closing_widths.last().unwrap(), 0.0);
+    h.app.sidebar_collapsed = false;
+    h.frame(size, vec![]);
+    h.app.sidebar_collapsed = true;
+    let mut previous_width = h.frame(size, vec![]).0.request.width();
+    for _ in 0..10 {
+        let width = h.frame(size, vec![]).0.request.width();
+        assert!(width >= previous_width);
+        previous_width = width;
+    }
+    assert_eq!(previous_width, expanded.request.width() + 248.0);
+    h.app.sidebar_collapsed = false;
+    for _ in 0..10 {
+        h.frame(size, vec![]);
+    }
+    assert_eq!(h.frame(size, vec![]).0.request, expanded.request);
+    h.snapshot(size, "sidebar-slide-expanded");
+    h.app.sidebar_collapsed = true;
+    h.snapshot(size, "sidebar-slide-closing");
+    for _ in 0..10 {
+        h.frame(size, vec![]);
+    }
+    h.snapshot(size, "sidebar-slide-collapsed");
+}
+
+#[test]
 fn render_authorization_and_editor_polish() {
     let mut h = Harness::new();
     h.app.request_tab = RequestTab::Authorization;
@@ -1064,4 +1125,133 @@ fn rasterize(
 
 fn cross(a: Vec2, b: Vec2) -> f32 {
     a.x * b.y - a.y * b.x
+}
+
+fn button_text_position(output: &egui::FullOutput, label: &str) -> Pos2 {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == label => {
+                Some(text.pos + text.galley.size() / 2.0)
+            }
+            _ => None,
+        })
+        .next_back()
+        .unwrap_or_else(|| panic!("Missing UI label: {label}"))
+}
+
+#[test]
+fn pasting_curl_replaces_request_fields_without_sending_or_losing_collection() {
+    let mut h = Harness::new();
+    let size = Vec2::new(1380.0, 900.0);
+    let collection = h.app.workspace.save_collection(None, "API").unwrap();
+    h.app.workspace.draft.collection_id = Some(collection);
+    let name = h.app.workspace.draft.name.clone();
+    let id = h.app.workspace.draft.id;
+    h.app.focus_url = true;
+    h.frame(size, vec![]);
+    h.frame(size,vec![Event::Paste("curl -X POST 'https://example.com/items?q=a' -H 'Content-Type: application/json' --data-raw '{\"hello\":\"world\"}'".into())]);
+    assert_eq!(h.app.workspace.draft.method, "POST");
+    assert_eq!(h.app.workspace.draft.body, "{\"hello\":\"world\"}");
+    assert_eq!(h.app.workspace.draft.url, "https://example.com/items?q=a");
+    assert_eq!(h.app.workspace.draft.params[0].value, "a");
+    assert_eq!(h.app.workspace.draft.collection_id, Some(collection));
+    assert_eq!(h.app.workspace.draft.name, name);
+    assert_eq!(h.app.workspace.draft.id, id);
+    assert!(h.app.pending.is_none());
+    assert_eq!(h.app.request_tab as u8, RequestTab::Body as u8);
+    let previous = h.app.workspace.draft.clone();
+    h.frame(
+        size,
+        vec![Event::Paste("curl https://example.com -k".into())],
+    );
+    assert_eq!(h.app.workspace.draft, previous);
+}
+
+#[test]
+fn variable_hover_shows_collection_value_and_badges_align_without_local_label() {
+    let mut h = Harness::new();
+    let size = Vec2::new(1380.0, 900.0);
+    h.ctx
+        .style_mut(|style| style.interaction.tooltip_delay = 0.0);
+    let id = h
+        .app
+        .workspace
+        .save_collection(None, "API variables")
+        .unwrap();
+    h.app.workspace.variables = vec![Pair::new("base_url", "https://workspace.example")];
+    h.app.workspace.collections[0].variables =
+        vec![Pair::new("base_url", "https://collection.example")];
+    h.app.workspace.draft.collection_id = Some(id);
+    h.app.workspace.draft.url = "{{base_url}}/posts".into();
+    h.frame(size, vec![]);
+    let (_, output) = h.frame(size, vec![]);
+    assert!(!output.shapes.iter().any(
+        |shape| matches!(&shape.shape,egui::Shape::Text(text) if text.galley.text()=="LOCAL")
+    ));
+    let badge = button_text_position(&output, "UNSAVED");
+    let save = button_text_position(&output, "Save");
+    assert!(
+        (badge.y - save.y).abs() < 1.5,
+        "Unsaved should be centered with actions: {badge:?} vs {save:?}"
+    );
+    let url = button_text_position(&output, "{{base_url}}/posts");
+    let hover = url - egui::vec2(35.0, 0.0);
+    h.frame(size, vec![Event::PointerMoved(hover)]);
+    let (_, output) = h.frame(size, vec![]);
+    assert!(output.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Text(text) if text.galley.text()=="https://collection.example")),"Variable tooltip should show the effective collection override");
+    h.snapshot(size, "features-variable-tooltip");
+}
+
+#[test]
+fn collection_import_dialog_adds_requests_and_leaves_current_draft_intact() {
+    let mut h = Harness::new();
+    let size = Vec2::new(960.0, 680.0);
+    h.app.workspace.draft.body = "unfinished body".into();
+    let draft = h.app.workspace.draft.clone();
+    let mut dialog = super::collection_io::Transfer::import();
+    dialog.content = crate::collection::export(&h.app.workspace, None, false).unwrap();
+    h.app.dialog = Some(Dialog::Transfer(Box::new(dialog)));
+    h.snapshot(size, "features-import-collection");
+    h.frame(size, vec![]);
+    let (_, output) = h.frame(size, vec![]);
+    let button_pos = button_text_position(&output, "Import collection");
+    h.frame(
+        size,
+        vec![Event::PointerMoved(button_pos), button(button_pos, true)],
+    );
+    h.frame(size, vec![button(button_pos, false)]);
+    assert!(h.app.dialog.is_none());
+    assert_eq!(h.app.workspace.requests.len(), 6);
+    assert_eq!(h.app.workspace.draft, draft);
+    assert_eq!(h.app.workspace.collections.len(), 1);
+    h.app.dialog = Some(Dialog::Transfer(Box::new(
+        super::collection_io::Transfer::export(
+            &h.app.workspace,
+            Some(h.app.workspace.collections[0].id),
+        ),
+    )));
+    h.snapshot(size, "features-export-collection");
+    let (_, output) = h.frame(size, vec![]);
+    let format_toggle = button_text_position(&output, "Postman v2.1 format");
+    h.frame(
+        size,
+        vec![
+            Event::PointerMoved(format_toggle),
+            button(format_toggle, true),
+        ],
+    );
+    h.frame(size, vec![button(format_toggle, false)]);
+    let Some(Dialog::Transfer(export)) = &h.app.dialog else {
+        panic!("Export dialog should stay open while switching format");
+    };
+    let exported: serde_json::Value = serde_json::from_str(&export.content).unwrap();
+    assert!(
+        exported["info"]["schema"]
+            .as_str()
+            .unwrap()
+            .contains("v2.1.0")
+    );
+    assert!(export.path.ends_with(".postman_collection.json"));
 }
