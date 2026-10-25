@@ -318,6 +318,67 @@ fn sidebar_animation_reaches_the_requested_width_and_stops() {
 }
 
 #[test]
+fn sidebar_slides_without_hiding_or_reflowing_its_contents() {
+    let mut h = Harness::new();
+    h.ctx.style_mut(|style| style.animation_time = 0.3);
+    let size = Vec2::new(1380.0, 900.0);
+    h.frame(size, vec![]);
+    let (expanded, output) = h.frame(size, vec![]);
+    let title = |output: &egui::FullOutput| {
+        output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "Collections" => {
+                Some((text.pos, text.galley.size(), shape.clip_rect))
+            }
+            _ => None,
+        })
+    };
+    let (position, text_size, _) = title(&output).unwrap();
+    h.app.sidebar_collapsed = true;
+    let mut closing_widths = Vec::new();
+    for _ in 0..10 {
+        let (layout, output) = h.frame(size, vec![]);
+        let width = 248.0 - (layout.request.width() - expanded.request.width());
+        closing_widths.push(width);
+        if width > 0.0 {
+            let (sliding_position, sliding_size, clip) =
+                title(&output).expect("Sidebar contents must remain visible during the slide");
+            assert_eq!(sliding_size, text_size);
+            assert!((sliding_position.x - position.x - (width - 248.0)).abs() < 1.0);
+            assert!((clip.right() - width).abs() < 1.0);
+        }
+    }
+    // The final frame should ease into zero, without a leftover margin snapping shut.
+    let last_visible = closing_widths
+        .iter()
+        .rposition(|width| *width > 0.0)
+        .unwrap();
+    assert!(closing_widths[last_visible] < 12.0, "{closing_widths:?}");
+    assert_eq!(*closing_widths.last().unwrap(), 0.0);
+    h.app.sidebar_collapsed = false;
+    h.frame(size, vec![]);
+    h.app.sidebar_collapsed = true;
+    let mut previous_width = h.frame(size, vec![]).0.request.width();
+    for _ in 0..10 {
+        let width = h.frame(size, vec![]).0.request.width();
+        assert!(width >= previous_width);
+        previous_width = width;
+    }
+    assert_eq!(previous_width, expanded.request.width() + 248.0);
+    h.app.sidebar_collapsed = false;
+    for _ in 0..10 {
+        h.frame(size, vec![]);
+    }
+    assert_eq!(h.frame(size, vec![]).0.request, expanded.request);
+    h.snapshot(size, "sidebar-slide-expanded");
+    h.app.sidebar_collapsed = true;
+    h.snapshot(size, "sidebar-slide-closing");
+    for _ in 0..10 {
+        h.frame(size, vec![]);
+    }
+    h.snapshot(size, "sidebar-slide-collapsed");
+}
+
+#[test]
 fn render_authorization_and_editor_polish() {
     let mut h = Harness::new();
     h.app.request_tab = RequestTab::Authorization;

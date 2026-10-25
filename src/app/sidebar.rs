@@ -17,334 +17,413 @@ impl PingPong {
         let mut variable_scope = None;
         let mut copy_request = None;
         let mut preview_request = None;
-        egui::SidePanel::left("sidebar")
-            .exact_width(248.0)
-            .resizable(false)
-            .frame(
-                Frame::new()
-                    .fill(SIDE)
-                    .inner_margin(Margin::symmetric(18, 20)),
-            )
-            .show_animated(ctx, !self.sidebar_collapsed, |ui| {
-                let edge = ui.max_rect().expand2(Vec2::new(18.0, 20.0));
-                ui.painter()
-                    .vline(edge.right(), edge.y_range(), Stroke::new(1.0_f32, BORDER));
-                ui.add_enabled_ui(self.pending.is_none(), |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        if sidebar_tab(
-                            ui,
-                            Icon::Folder,
-                            "Collections",
-                            self.sidebar_tab == SidebarTab::Requests,
-                        )
-                        .clicked()
-                        {
-                            self.sidebar_tab = SidebarTab::Requests;
-                        }
-                        if sidebar_tab(
-                            ui,
-                            Icon::Clock,
-                            "History",
-                            self.sidebar_tab == SidebarTab::History,
-                        )
-                        .clicked()
-                        {
-                            self.sidebar_tab = SidebarTab::History;
-                        }
-                    });
-                    ui.add_space(10.0);
-                    Frame::new()
-                        .fill(SURFACE)
-                        .corner_radius(6)
-                        .stroke(Stroke::new(1.0_f32, BORDER))
-                        .inner_margin(Margin::symmetric(8, 3))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                let (rect, _) =
-                                    ui.allocate_exact_size(Vec2::splat(15.0), Sense::hover());
-                                draw_icon(ui.painter(), rect, Icon::Search, DIM);
-                                let output = TextEdit::singleline(&mut self.search)
-                                        .hint_text(text("Find a request...", 12.0, DIM))
-                                        .frame(false)
-                                        .desired_width(ui.available_width())
-                                        .font(FontId::proportional(12.0)).show(ui);
-                                crate::editor::paint_caret(ui, &output, 12.0);
-                            });
-                        });
-                    ui.add_space(8.0);
-                    if action_button(ui, Icon::Plus, "New request", false, ui.available_width())
-                        .on_hover_text(shortcut("N"))
-                        .clicked()
+        sidebar_panel(ctx, !self.sidebar_collapsed, |ui| {
+            let edge = ui.max_rect().expand2(Vec2::new(18.0, 20.0));
+            ui.painter()
+                .vline(edge.right(), edge.y_range(), Stroke::new(1.0_f32, BORDER));
+            ui.add_enabled_ui(self.pending.is_none(), |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    if sidebar_tab(
+                        ui,
+                        Icon::Folder,
+                        "Collections",
+                        self.sidebar_tab == SidebarTab::Requests,
+                    )
+                    .clicked()
                     {
-                        next_action = Some(Action::New(self.workspace.draft.collection_id));
+                        self.sidebar_tab = SidebarTab::Requests;
                     }
-                    ui.add_space(16.0);
-                    ui.horizontal(|ui| {
-                        ui.label(text(
-                            if self.sidebar_tab == SidebarTab::Requests {
-                                "COLLECTIONS"
-                            } else {
-                                "RECENT ACTIVITY"
-                            },
-                            10.0,
-                            DIM,
-                        ));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if self.sidebar_tab == SidebarTab::Requests {
-                                if icon_button(ui, Icon::Plus, "New collection").clicked() {
-                                    next_dialog = Some(Dialog::collection(None, ""));
-                                }
-                                if ui.button(text("Import", 11.0, MUTED)).clicked() {
-                                    next_dialog = Some(Dialog::Transfer(Box::new(super::collection_io::Transfer::import())));
-                                }
-                            } else if !self.workspace.history.is_empty()
-                                && icon_button(ui, Icon::Trash, "Clear history").clicked()
-                            {
-                                next_dialog = Some(Dialog::ClearHistory);
-                            }
+                    if sidebar_tab(
+                        ui,
+                        Icon::Clock,
+                        "History",
+                        self.sidebar_tab == SidebarTab::History,
+                    )
+                    .clicked()
+                    {
+                        self.sidebar_tab = SidebarTab::History;
+                    }
+                });
+                ui.add_space(10.0);
+                Frame::new()
+                    .fill(SURFACE)
+                    .corner_radius(6)
+                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .inner_margin(Margin::symmetric(8, 3))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(15.0), Sense::hover());
+                            draw_icon(ui.painter(), rect, Icon::Search, DIM);
+                            let output = TextEdit::singleline(&mut self.search)
+                                .hint_text(text("Find a request...", 12.0, DIM))
+                                .frame(false)
+                                .desired_width(ui.available_width())
+                                .font(FontId::proportional(12.0))
+                                .show(ui);
+                            crate::editor::paint_caret(ui, &output, 12.0);
                         });
                     });
-                    let search = self.search.to_lowercase();
-                    ScrollArea::vertical()
-                        .id_salt("request_list")
-                        .max_height((ui.available_height() - 86.0).max(100.0))
-                        .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 4.0;
-                            if egui::DragAndDrop::has_payload_of_type::<DraggedRequest>(ctx)
-                                && let Some(pointer) = ctx.pointer_interact_pos()
-                                && ui.clip_rect().contains(pointer) {
-                                let step = ui.input(|input| input.stable_dt.min(0.05)) * 260.0;
-                                let delta = if pointer.y < ui.clip_rect().top() + 28.0 { step } else if pointer.y > ui.clip_rect().bottom() - 28.0 { -step } else { 0.0 };
-                                if delta != 0.0 { ui.scroll_with_delta(Vec2::new(0.0, delta)); ctx.request_repaint(); }
+                ui.add_space(8.0);
+                if action_button(ui, Icon::Plus, "New request", false, ui.available_width())
+                    .on_hover_text(shortcut("N"))
+                    .clicked()
+                {
+                    next_action = Some(Action::New(self.workspace.draft.collection_id));
+                }
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    ui.label(text(
+                        if self.sidebar_tab == SidebarTab::Requests {
+                            "COLLECTIONS"
+                        } else {
+                            "RECENT ACTIVITY"
+                        },
+                        10.0,
+                        DIM,
+                    ));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if self.sidebar_tab == SidebarTab::Requests {
+                            if icon_button(ui, Icon::Plus, "New collection").clicked() {
+                                next_dialog = Some(Dialog::collection(None, ""));
                             }
-                            let mut found = false;
-                            if self.sidebar_tab == SidebarTab::Requests {
-                                let mut groups: Vec<_> = self
+                            if ui.button(text("Import", 11.0, MUTED)).clicked() {
+                                next_dialog = Some(Dialog::Transfer(Box::new(
+                                    super::collection_io::Transfer::import(),
+                                )));
+                            }
+                        } else if !self.workspace.history.is_empty()
+                            && icon_button(ui, Icon::Trash, "Clear history").clicked()
+                        {
+                            next_dialog = Some(Dialog::ClearHistory);
+                        }
+                    });
+                });
+                let search = self.search.to_lowercase();
+                ScrollArea::vertical()
+                    .id_salt("request_list")
+                    .max_height((ui.available_height() - 86.0).max(100.0))
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        if egui::DragAndDrop::has_payload_of_type::<DraggedRequest>(ctx)
+                            && let Some(pointer) = ctx.pointer_interact_pos()
+                            && ui.clip_rect().contains(pointer)
+                        {
+                            let step = ui.input(|input| input.stable_dt.min(0.05)) * 260.0;
+                            let delta = if pointer.y < ui.clip_rect().top() + 28.0 {
+                                step
+                            } else if pointer.y > ui.clip_rect().bottom() - 28.0 {
+                                -step
+                            } else {
+                                0.0
+                            };
+                            if delta != 0.0 {
+                                ui.scroll_with_delta(Vec2::new(0.0, delta));
+                                ctx.request_repaint();
+                            }
+                        }
+                        let mut found = false;
+                        if self.sidebar_tab == SidebarTab::Requests {
+                            let mut groups: Vec<_> = self
+                                .workspace
+                                .collections
+                                .iter()
+                                .map(|c| (Some(c.id), c.name.as_str()))
+                                .collect();
+                            groups.push((None, "Unfiled"));
+                            for (id, name) in groups {
+                                let group_match = name.to_lowercase().contains(&search);
+                                let requests: Vec<_> = self
                                     .workspace
-                                    .collections
+                                    .requests
                                     .iter()
-                                    .map(|c| (Some(c.id), c.name.as_str()))
+                                    .filter(|r| {
+                                        r.collection_id == id
+                                            && (group_match
+                                                || format!("{} {} {}", r.name, r.url, r.method)
+                                                    .to_lowercase()
+                                                    .contains(&search))
+                                    })
                                     .collect();
-                                groups.push((None, "Unfiled"));
-                                for (id, name) in groups {
-                                    let group_match = name.to_lowercase().contains(&search);
-                                    let requests: Vec<_> = self
-                                        .workspace
-                                        .requests
-                                        .iter()
-                                        .filter(|r| {
-                                            r.collection_id == id
-                                                && (group_match
-                                                    || format!("{} {} {}", r.name, r.url, r.method)
-                                                        .to_lowercase()
-                                                        .contains(&search))
-                                        })
-                                        .collect();
-                                    if !search.is_empty() && !group_match && requests.is_empty() {
-                                        continue;
+                                if !search.is_empty() && !group_match && requests.is_empty() {
+                                    continue;
+                                }
+                                if id.is_none()
+                                    && requests.is_empty()
+                                    && !self.workspace.collections.is_empty()
+                                    && !egui::DragAndDrop::has_payload_of_type::<DraggedRequest>(
+                                        ctx,
+                                    )
+                                {
+                                    continue;
+                                }
+                                found = true;
+                                let empty = requests.is_empty();
+                                let header = egui::CollapsingHeader::new(text(
+                                    format!("{}   {}", shorten(name, 22), requests.len()),
+                                    12.0,
+                                    TEXT,
+                                ))
+                                .id_salt(("collection", id))
+                                .default_open(true)
+                                .open(if search.is_empty() { None } else { Some(true) })
+                                .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.y = 3.0;
+                                    if empty {
+                                        ui.label(text(
+                                            if egui::DragAndDrop::has_payload_of_type::<
+                                                DraggedRequest,
+                                            >(ctx)
+                                            {
+                                                "Drop request here"
+                                            } else {
+                                                "No requests yet"
+                                            },
+                                            11.0,
+                                            DIM,
+                                        ));
                                     }
-                                    if id.is_none()
-                                        && requests.is_empty()
-                                        && !self.workspace.collections.is_empty()
-                                        && !egui::DragAndDrop::has_payload_of_type::<DraggedRequest>(ctx)
-                                    {
-                                        continue;
-                                    }
-                                    found = true;
-                                    let empty = requests.is_empty();
-                                    let header = egui::CollapsingHeader::new(text(
-                                        format!("{}   {}", shorten(name, 22), requests.len()),
-                                        12.0,
-                                        TEXT,
-                                    ))
-                                    .id_salt(("collection", id))
-                                    .default_open(true)
-                                    .open(if search.is_empty() { None } else { Some(true) })
-                                    .show(ui, |ui| {
-                                        ui.spacing_mut().item_spacing.y = 3.0;
-                                        if empty {
-                                            ui.label(text(if egui::DragAndDrop::has_payload_of_type::<DraggedRequest>(ctx) { "Drop request here" } else { "No requests yet" }, 11.0, DIM));
+                                    for request in requests {
+                                        let active = self.workspace.selected == Some(request.id);
+                                        let response = ui
+                                            .push_id(request.id, |ui| {
+                                                request_row(ui, request, active, None)
+                                            })
+                                            .inner;
+                                        response.dnd_set_drag_payload(DraggedRequest(request.id));
+                                        if let Some(payload) =
+                                            response.dnd_hover_payload::<DraggedRequest>()
+                                            && payload.0 != request.id
+                                        {
+                                            let after = ui.input(|input| {
+                                                input.pointer.interact_pos().is_some_and(|p| {
+                                                    p.y >= response.rect.center().y
+                                                })
+                                            });
+                                            let y = if after {
+                                                response.rect.bottom() + 1.0
+                                            } else {
+                                                response.rect.top() - 1.0
+                                            };
+                                            ui.painter().hline(
+                                                response.rect.x_range(),
+                                                y,
+                                                Stroke::new(2.0_f32, ACCENT),
+                                            );
+                                            ui.painter().circle_filled(
+                                                egui::pos2(response.rect.left(), y),
+                                                3.0,
+                                                ACCENT,
+                                            );
+                                            ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                                            if let Some(payload) =
+                                                response.dnd_release_payload::<DraggedRequest>()
+                                            {
+                                                let placement = if after {
+                                                    model::RequestPlacement::After(request.id)
+                                                } else {
+                                                    model::RequestPlacement::Before(request.id)
+                                                };
+                                                next_action =
+                                                    Some(Action::Reorder(payload.0, id, placement));
+                                            }
                                         }
-                                        for request in requests {
-                                            let active =
-                                                self.workspace.selected == Some(request.id);
-                                            let response = ui.push_id(request.id, |ui| request_row(ui, request, active, None)).inner;
-                                            response.dnd_set_drag_payload(DraggedRequest(request.id));
-                                            if let Some(payload) = response.dnd_hover_payload::<DraggedRequest>() && payload.0 != request.id {
-                                                let after = ui.input(|input| input.pointer.interact_pos().is_some_and(|p| p.y >= response.rect.center().y));
-                                                let y = if after { response.rect.bottom() + 1.0 } else { response.rect.top() - 1.0 };
-                                                ui.painter().hline(response.rect.x_range(), y, Stroke::new(2.0_f32, ACCENT));
-                                                ui.painter().circle_filled(egui::pos2(response.rect.left(), y), 3.0, ACCENT);
-                                                ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
-                                                if let Some(payload) = response.dnd_release_payload::<DraggedRequest>() {
-                                                    let placement = if after { model::RequestPlacement::After(request.id) } else { model::RequestPlacement::Before(request.id) };
-                                                    next_action = Some(Action::Reorder(payload.0, id, placement));
-                                                }
+                                        if response.clicked() && !active {
+                                            next_action = Some(Action::Open(request.id));
+                                        }
+                                        response.context_menu(|ui| {
+                                            if ui.button("Preview cURL...").clicked() {
+                                                preview_request = Some(request.clone());
+                                                ui.close();
                                             }
-                                            if response.clicked() && !active {
-                                                next_action = Some(Action::Open(request.id));
+                                            if ui.button("Copy as cURL").clicked() {
+                                                copy_request = Some(request.clone());
+                                                ui.close();
                                             }
-                                            response.context_menu(|ui| {
-                                                if ui.button("Preview cURL...").clicked() {
-                                                    preview_request = Some(request.clone());
+                                            ui.menu_button("Move to collection", |ui| {
+                                                if ui
+                                                    .selectable_label(
+                                                        request.collection_id.is_none(),
+                                                        "Unfiled",
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    next_action =
+                                                        Some(Action::Move(request.id, None));
                                                     ui.close();
                                                 }
-                                                if ui.button("Copy as cURL").clicked() {
-                                                    copy_request = Some(request.clone());
-                                                    ui.close();
-                                                }
-                                                ui.menu_button("Move to collection", |ui| {
+                                                for collection in &self.workspace.collections {
                                                     if ui
                                                         .selectable_label(
-                                                            request.collection_id.is_none(),
-                                                            "Unfiled",
+                                                            request.collection_id
+                                                                == Some(collection.id),
+                                                            &collection.name,
                                                         )
                                                         .clicked()
                                                     {
-                                                        next_action =
-                                                            Some(Action::Move(request.id, None));
+                                                        next_action = Some(Action::Move(
+                                                            request.id,
+                                                            Some(collection.id),
+                                                        ));
                                                         ui.close();
                                                     }
-                                                    for collection in &self.workspace.collections {
-                                                        if ui
-                                                            .selectable_label(
-                                                                request.collection_id
-                                                                    == Some(collection.id),
-                                                                &collection.name,
-                                                            )
-                                                            .clicked()
-                                                        {
-                                                            next_action = Some(Action::Move(
-                                                                request.id,
-                                                                Some(collection.id),
-                                                            ));
-                                                            ui.close();
-                                                        }
-                                                    }
-                                                });
-                                                if ui.button("Duplicate").clicked() {
-                                                    next_action =
-                                                        Some(Action::Duplicate(request.id));
-                                                    ui.close();
-                                                }
-                                                ui.separator();
-                                                if ui
-                                                    .button(text("Delete request...", 12.0, RED))
-                                                    .clicked()
-                                                {
-                                                    next_dialog =
-                                                        Some(Dialog::DeleteRequest(request.id));
-                                                    ui.close();
                                                 }
                                             });
-                                        }
-                                    });
-                                    if empty && let Some(body) = &header.body_response
-                                        && body.dnd_hover_payload::<DraggedRequest>().is_some() {
-                                        ui.painter().rect_stroke(body.rect.expand(3.0), 5, Stroke::new(1.0_f32, ACCENT), egui::StrokeKind::Inside);
-                                        if let Some(payload) = body.dnd_release_payload::<DraggedRequest>() {
-                                            next_action = Some(Action::Reorder(payload.0, id, model::RequestPlacement::End));
-                                        }
-                                    }
-                                    if header.header_response.dnd_hover_payload::<DraggedRequest>().is_some() {
-                                        ui.painter().rect_stroke(header.header_response.rect.expand(2.0), 5, Stroke::new(1.0_f32, ACCENT), egui::StrokeKind::Inside);
-                                        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
-                                        if let Some(payload) = header.header_response.dnd_release_payload::<DraggedRequest>() {
-                                            next_action = Some(Action::Reorder(payload.0, id, model::RequestPlacement::End));
-                                        }
-                                    }
-                                    header.header_response.context_menu(|ui| {
-                                        if ui.button("Export collection…").clicked() {
-                                            next_dialog = Some(Dialog::Transfer(Box::new(super::collection_io::Transfer::export(&self.workspace, id))));
-                                            ui.close();
-                                        }
-                                        if ui.button("New request").clicked() {
-                                            next_action = Some(Action::New(id));
-                                            ui.close();
-                                        }
-                                        if let Some(id) = id {
-                                            if ui.button("Rename collection...").clicked() {
-                                                next_dialog =
-                                                    Some(Dialog::collection(Some(id), name));
-                                                ui.close();
-                                            }
-                                            if ui.button("Collection variables...").clicked() {
-                                                variable_scope = Some(Some(id));
+                                            if ui.button("Duplicate").clicked() {
+                                                next_action = Some(Action::Duplicate(request.id));
                                                 ui.close();
                                             }
                                             ui.separator();
                                             if ui
-                                                .button(text("Delete collection...", 12.0, RED))
+                                                .button(text("Delete request...", 12.0, RED))
                                                 .clicked()
                                             {
-                                                next_dialog = Some(Dialog::DeleteCollection(id));
+                                                next_dialog =
+                                                    Some(Dialog::DeleteRequest(request.id));
                                                 ui.close();
                                             }
-                                        }
-                                    });
-                                }
-                            } else {
-                                for (index, entry) in self.workspace.history.iter().enumerate() {
-                                    if !format!(
-                                        "{} {} {}",
-                                        entry.request.name, entry.request.url, entry.request.method
-                                    )
-                                    .to_lowercase()
-                                    .contains(&search)
-                                    {
-                                        continue;
+                                        });
                                     }
-                                    found = true;
-                                    let note = format!(
-                                        "{} · {}",
-                                        entry.status.map_or("Failed".into(), |s| s.to_string()),
-                                        relative_time(entry.timestamp)
+                                });
+                                if empty
+                                    && let Some(body) = &header.body_response
+                                    && body.dnd_hover_payload::<DraggedRequest>().is_some()
+                                {
+                                    ui.painter().rect_stroke(
+                                        body.rect.expand(3.0),
+                                        5,
+                                        Stroke::new(1.0_f32, ACCENT),
+                                        egui::StrokeKind::Inside,
                                     );
-                                    let row = request_row(ui, &entry.request, false, Some(&note));
-                                    if row.clicked() {
-                                        next_action = Some(Action::History(index));
+                                    if let Some(payload) =
+                                        body.dnd_release_payload::<DraggedRequest>()
+                                    {
+                                        next_action = Some(Action::Reorder(
+                                            payload.0,
+                                            id,
+                                            model::RequestPlacement::End,
+                                        ));
                                     }
-                                    row.context_menu(|ui| {
-                                        if ui.button("Copy as cURL").clicked() {
-                                            copy_request = Some(entry.request.clone());
+                                }
+                                if header
+                                    .header_response
+                                    .dnd_hover_payload::<DraggedRequest>()
+                                    .is_some()
+                                {
+                                    ui.painter().rect_stroke(
+                                        header.header_response.rect.expand(2.0),
+                                        5,
+                                        Stroke::new(1.0_f32, ACCENT),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                    ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                                    if let Some(payload) = header
+                                        .header_response
+                                        .dnd_release_payload::<DraggedRequest>()
+                                    {
+                                        next_action = Some(Action::Reorder(
+                                            payload.0,
+                                            id,
+                                            model::RequestPlacement::End,
+                                        ));
+                                    }
+                                }
+                                header.header_response.context_menu(|ui| {
+                                    if ui.button("Export collection…").clicked() {
+                                        next_dialog = Some(Dialog::Transfer(Box::new(
+                                            super::collection_io::Transfer::export(
+                                                &self.workspace,
+                                                id,
+                                            ),
+                                        )));
+                                        ui.close();
+                                    }
+                                    if ui.button("New request").clicked() {
+                                        next_action = Some(Action::New(id));
+                                        ui.close();
+                                    }
+                                    if let Some(id) = id {
+                                        if ui.button("Rename collection...").clicked() {
+                                            next_dialog = Some(Dialog::collection(Some(id), name));
                                             ui.close();
                                         }
-                                    });
+                                        if ui.button("Collection variables...").clicked() {
+                                            variable_scope = Some(Some(id));
+                                            ui.close();
+                                        }
+                                        ui.separator();
+                                        if ui
+                                            .button(text("Delete collection...", 12.0, RED))
+                                            .clicked()
+                                        {
+                                            next_dialog = Some(Dialog::DeleteCollection(id));
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                            }
+                        } else {
+                            for (index, entry) in self.workspace.history.iter().enumerate() {
+                                if !format!(
+                                    "{} {} {}",
+                                    entry.request.name, entry.request.url, entry.request.method
+                                )
+                                .to_lowercase()
+                                .contains(&search)
+                                {
+                                    continue;
                                 }
+                                found = true;
+                                let note = format!(
+                                    "{} · {}",
+                                    entry.status.map_or("Failed".into(), |s| s.to_string()),
+                                    relative_time(entry.timestamp)
+                                );
+                                let row = request_row(ui, &entry.request, false, Some(&note));
+                                if row.clicked() {
+                                    next_action = Some(Action::History(index));
+                                }
+                                row.context_menu(|ui| {
+                                    if ui.button("Copy as cURL").clicked() {
+                                        copy_request = Some(entry.request.clone());
+                                        ui.close();
+                                    }
+                                });
                             }
-                            if !found {
-                                ui.add_space(16.0);
-                                ui.label(text(
-                                    if !search.is_empty() {
-                                        "No matching requests."
-                                    } else {
-                                        "Sent requests will appear here."
-                                    },
-                                    12.0,
-                                    MUTED,
-                                ));
-                            }
-                        });
-                });
-                let bottom = ui.max_rect().bottom();
-                ui.scope_builder(
-                    egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(
-                        egui::pos2(ui.min_rect().left(), bottom - 58.0),
-                        egui::pos2(ui.max_rect().right(), bottom),
-                    )),
-                    |ui| {
-                        line(ui);
-                        ui.add_space(10.0);
-                        ui.label(text("Everything in its place.", 11.5, MUTED));
-                        ui.label(text(
-                            "Collections, requests, and a little clarity.",
-                            10.0,
-                            DIM,
-                        ));
-                    },
-                );
+                        }
+                        if !found {
+                            ui.add_space(16.0);
+                            ui.label(text(
+                                if !search.is_empty() {
+                                    "No matching requests."
+                                } else {
+                                    "Sent requests will appear here."
+                                },
+                                12.0,
+                                MUTED,
+                            ));
+                        }
+                    });
             });
+            let bottom = ui.max_rect().bottom();
+            ui.scope_builder(
+                egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(
+                    egui::pos2(ui.min_rect().left(), bottom - 58.0),
+                    egui::pos2(ui.max_rect().right(), bottom),
+                )),
+                |ui| {
+                    line(ui);
+                    ui.add_space(10.0);
+                    ui.label(text("Everything in its place.", 11.5, MUTED));
+                    ui.label(text(
+                        "Collections, requests, and a little clarity.",
+                        10.0,
+                        DIM,
+                    ));
+                },
+            );
+        });
         if let Some(payload) = egui::DragAndDrop::payload::<DraggedRequest>(ctx)
             && let Some(request) = self.workspace.requests.iter().find(|r| r.id == payload.0)
             && let Some(pointer) = ctx.pointer_interact_pos()
@@ -388,6 +467,42 @@ impl PingPong {
             self.preview_curl(&request);
         }
     }
+}
+
+fn sidebar_panel(ctx: &egui::Context, expanded: bool, add_contents: impl FnOnce(&mut egui::Ui)) {
+    const WIDTH: f32 = 248.0;
+    let expansion = ctx.animate_bool_with_easing(
+        egui::Id::new("sidebar").with("animation"),
+        expanded,
+        egui::emath::easing::quadratic_in_out,
+    );
+    if expansion == 0.0 {
+        return;
+    }
+    egui::SidePanel::left("sidebar")
+        .exact_width(WIDTH * expansion)
+        .resizable(false)
+        .show_separator_line(false)
+        .frame(Frame::new().fill(SIDE))
+        .show(ctx, |ui| {
+            // Keep contents at their expanded width, sliding behind the viewport's
+            // clip rect. Child margins cannot hold the panel open and then snap
+            // shut on the last animation frame.
+            let viewport = ui.max_rect();
+            let content_rect = egui::Rect::from_min_max(
+                egui::pos2(viewport.right() - WIDTH, viewport.top()),
+                viewport.max,
+            );
+            let mut content = ui.new_child(
+                egui::UiBuilder::new()
+                    // Preserve the content scope used by the original panel.
+                    .id(ui.id())
+                    .max_rect(content_rect - Margin::symmetric(18, 20))
+                    .layout(*ui.layout()),
+            );
+            content.set_clip_rect(viewport);
+            add_contents(&mut content);
+        });
 }
 
 fn sidebar_tab(ui: &mut egui::Ui, icon: Icon, label: &str, active: bool) -> egui::Response {
