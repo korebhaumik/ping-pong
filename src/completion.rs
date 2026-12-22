@@ -250,12 +250,16 @@ pub fn after_with_caret_height(
             )
             .show(|ui| {
                 ui.set_width(320.0_f32.min(ui.ctx().content_rect().width() - 48.0));
-                ui.label(crate::theme::text("VARIABLES", 9.5, DIM));
+                ui.label(crate::theme::text("VARIABLES", FONT_MICRO, DIM));
                 egui::ScrollArea::vertical()
                     .max_height(220.0)
                     .show(ui, |ui| {
                         if session.matches.is_empty() {
-                            ui.label(crate::theme::text("No matching variables", 12.0, MUTED));
+                            ui.label(crate::theme::text(
+                                "No matching variables",
+                                FONT_BODY,
+                                MUTED,
+                            ));
                         }
                         for (index, variable) in session.matches.iter().enumerate() {
                             let (rect, response) = ui.allocate_exact_size(
@@ -288,7 +292,7 @@ pub fn after_with_caret_height(
                                     rect.left_center() + egui::vec2(8.0, 0.0),
                                     egui::Align2::LEFT_CENTER,
                                     format!("{{{{{}}}}}", variable.name),
-                                    egui::FontId::monospace(11.5),
+                                    egui::FontId::monospace(RESPONSE_CODE_SIZE),
                                     TEXT,
                                 );
                             ui.painter()
@@ -300,7 +304,7 @@ pub fn after_with_caret_height(
                                     rect.right_center() - egui::vec2(8.0, 0.0),
                                     egui::Align2::RIGHT_CENTER,
                                     &variable.scope,
-                                    egui::FontId::proportional(10.0),
+                                    egui::FontId::proportional(FONT_MICRO),
                                     DIM,
                                 );
                             response
@@ -317,7 +321,7 @@ pub fn after_with_caret_height(
                 ui.separator();
                 ui.label(crate::theme::text(
                     "Arrows: navigate    Enter / Tab: insert    Esc: close",
-                    10.0,
+                    FONT_MICRO,
                     DIM,
                 ));
             });

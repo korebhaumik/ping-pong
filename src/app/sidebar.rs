@@ -50,19 +50,20 @@ impl PingPong {
                     .fill(SURFACE)
                     .corner_radius(6)
                     .stroke(Stroke::new(1.0_f32, BORDER))
-                    .inner_margin(Margin::symmetric(8, 3))
+                    .inner_margin(Margin::symmetric(10, 7))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             let (rect, _) =
                                 ui.allocate_exact_size(Vec2::splat(15.0), Sense::hover());
                             draw_icon(ui.painter(), rect, Icon::Search, DIM);
                             let output = TextEdit::singleline(&mut self.search)
-                                .hint_text(text("Find a request...", 12.0, DIM))
+                                .hint_text(text("Find a request...", FONT_BODY, DIM))
                                 .frame(false)
+                                .margin(Margin::ZERO)
                                 .desired_width(ui.available_width())
-                                .font(FontId::proportional(12.0))
+                                .font(FontId::proportional(FONT_BODY))
                                 .show(ui);
-                            crate::editor::paint_caret(ui, &output, 12.0);
+                            crate::editor::paint_caret(ui, &output, FONT_BODY);
                         });
                     });
                 ui.add_space(8.0);
@@ -80,15 +81,23 @@ impl PingPong {
                         } else {
                             "RECENT ACTIVITY"
                         },
-                        10.0,
+                        FONT_MICRO,
                         DIM,
                     ));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
                         if self.sidebar_tab == SidebarTab::Requests {
                             if icon_button(ui, Icon::Plus, "New collection").clicked() {
                                 next_dialog = Some(Dialog::collection(None, ""));
                             }
-                            if ui.button(text("Import", 11.0, MUTED)).clicked() {
+                            if ui
+                                .add(
+                                    egui::Button::new(text("Import", FONT_SMALL, MUTED))
+                                        .min_size(Vec2::new(0.0, 26.0))
+                                        .corner_radius(5),
+                                )
+                                .clicked()
+                            {
                                 next_dialog = Some(Dialog::Transfer(Box::new(
                                     super::collection_io::Transfer::import(),
                                 )));
@@ -415,10 +424,10 @@ impl PingPong {
                 |ui| {
                     line(ui);
                     ui.add_space(10.0);
-                    ui.label(text("Everything in its place.", 11.5, MUTED));
+                    ui.label(text("Everything in its place.", FONT_SMALL, MUTED));
                     ui.label(text(
                         "Collections, requests, and a little clarity.",
-                        10.0,
+                        FONT_MICRO,
                         DIM,
                     ));
                 },
@@ -443,10 +452,10 @@ impl PingPong {
                             ui.horizontal(|ui| {
                                 ui.label(mono(
                                     &request.method,
-                                    10.0,
+                                    FONT_MICRO,
                                     method_color(&request.method),
                                 ));
-                                ui.label(text(shorten(&request.name, 24), 12.0, TEXT));
+                                ui.label(text(shorten(&request.name, 24), FONT_BODY, TEXT));
                             });
                         });
                 });
@@ -507,7 +516,7 @@ fn sidebar_panel(ctx: &egui::Context, expanded: bool, add_contents: impl FnOnce(
 
 fn sidebar_tab(ui: &mut egui::Ui, icon: Icon, label: &str, active: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width().min(105.0), 34.0),
+        Vec2::new(ui.available_width().min(106.0), CONTROL_HEIGHT),
         Sense::click(),
     );
     response.widget_info(|| {
@@ -532,7 +541,7 @@ fn sidebar_tab(ui: &mut egui::Ui, icon: Icon, label: &str, active: bool) -> egui
         rect.left_center() + Vec2::new(31.0, 0.0),
         egui::Align2::LEFT_CENTER,
         label,
-        FontId::proportional(12.0),
+        FontId::proportional(FONT_BODY),
         MUTED.lerp_to_gamma(TEXT, selected),
     );
     response
@@ -544,7 +553,7 @@ fn request_row(
     active: bool,
     note: Option<&str>,
 ) -> egui::Response {
-    let height = if note.is_some() { 66.0 } else { 50.0 };
+    let height = if note.is_some() { 68.0 } else { 52.0 };
     let (rect, response) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), height),
         if note.is_none() {
@@ -585,7 +594,7 @@ fn request_row(
         egui::pos2(left, top + 2.0),
         egui::Align2::LEFT_TOP,
         method,
-        FontId::monospace(9.0),
+        FontId::monospace(FONT_MICRO),
         method_color(&request.method),
     );
     let name = shorten(&request.name, 20);
@@ -593,7 +602,7 @@ fn request_row(
         egui::pos2(left + 44.0, top),
         egui::Align2::LEFT_TOP,
         name,
-        FontId::proportional(12.0),
+        FontId::proportional(FONT_BODY),
         MUTED.lerp_to_gamma(TEXT, selected),
     );
     let host = reqwest::Url::parse(&request.url)
@@ -604,7 +613,7 @@ fn request_row(
         egui::pos2(left + 44.0, top + 19.0),
         egui::Align2::LEFT_TOP,
         shorten(&host, 24),
-        FontId::proportional(9.5),
+        FontId::proportional(FONT_MICRO),
         DIM,
     );
     if let Some(note) = note {
@@ -612,7 +621,7 @@ fn request_row(
             egui::pos2(left + 44.0, top + 36.0),
             egui::Align2::LEFT_TOP,
             note,
-            FontId::monospace(9.0),
+            FontId::monospace(FONT_MICRO),
             DIM,
         );
     }

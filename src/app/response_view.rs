@@ -22,7 +22,7 @@ impl PingPong {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             if self.response_collapsed {
-                ui.label(text("Response", 13.0, TEXT));
+                ui.label(text("Response", FONT_CONTROL, TEXT));
             } else {
                 if tab(ui, "Body", self.response_tab == ResponseTab::Body, None).clicked() {
                     self.response_tab = ResponseTab::Body;
@@ -64,9 +64,9 @@ impl PingPong {
                 }
                 ui.add_space(8.0);
                 if let Some((status, reason, elapsed, size, _)) = &summary {
-                    ui.label(mono(model::format_size(*size), 10.5, MUTED));
-                    ui.label(text("·", 12.0, DIM));
-                    ui.label(mono(format!("{elapsed} ms"), 10.5, MUTED));
+                    ui.label(mono(model::format_size(*size), FONT_SMALL, MUTED));
+                    ui.label(text("·", FONT_BODY, DIM));
+                    ui.label(mono(format!("{elapsed} ms"), FONT_SMALL, MUTED));
                     ui.add_space(4.0);
                     pill(
                         ui,
@@ -83,7 +83,7 @@ impl PingPong {
                         } else {
                             "RESPONSE"
                         },
-                        10.0,
+                        FONT_MICRO,
                         DIM,
                     ));
                 }
@@ -102,15 +102,16 @@ impl PingPong {
                         } else {
                             "TEXT"
                         },
-                        11.0,
+                        FONT_SMALL,
                         MUTED,
                     ));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
                         if icon_button(ui, Icon::Copy, "Copy response body").clicked() {
                             ctx.copy_text(self.response_text.clone());
                             self.toast = Some(("Response copied".into(), Instant::now()));
                         }
-                        ui.toggle_value(&mut self.wrap_response, text("Wrap", 11.0, MUTED));
+                        ui.toggle_value(&mut self.wrap_response, text("Wrap", FONT_SMALL, MUTED));
                         if self.response_json {
                             if icon_button(ui, Icon::ChevronDown, "Expand all JSON sections")
                                 .clicked()
@@ -129,7 +130,7 @@ impl PingPong {
                                 !self.pretty || !self.response_json,
                                 text(
                                     "Raw",
-                                    11.0,
+                                    FONT_SMALL,
                                     if !self.pretty || !self.response_json {
                                         TEXT
                                     } else {
@@ -146,7 +147,11 @@ impl PingPong {
                                 self.response_json,
                                 egui::Button::selectable(
                                     self.pretty && self.response_json,
-                                    text("Pretty", 11.0, if self.pretty { ACCENT } else { DIM }),
+                                    text(
+                                        "Pretty",
+                                        FONT_SMALL,
+                                        if self.pretty { ACCENT } else { DIM },
+                                    ),
                                 ),
                             )
                             .clicked()
@@ -169,22 +174,22 @@ impl PingPong {
             if response.truncated {
                 ui.label(text(
                     "Preview limited to 2 MB. Size shows the bytes retained.",
-                    11.0,
+                    FONT_SMALL,
                     AMBER,
                 ));
             }
             if response.binary {
-                ui.label(text("Binary response", 11.0, AMBER));
+                ui.label(text("Binary response", FONT_SMALL, AMBER));
             }
             if self.response_tab == ResponseTab::Body
                 && let Some(error) = &self.response_json_error
             {
-                ui.label(text(format!("Invalid JSON · {error}"), 10.5, RED));
+                ui.label(text(format!("Invalid JSON · {error}"), FONT_SMALL, RED));
             }
             if response.redirected {
                 ui.label(text(
                     format!("Redirected to {}", response.final_url),
-                    10.5,
+                    FONT_SMALL,
                     DIM,
                 ));
             }
@@ -201,7 +206,7 @@ impl PingPong {
                 ResponseTab::Body => {
                     if self.response_text.is_empty() {
                         ui.add_space(22.0);
-                        ui.label(text("The server returned an empty body.", 12.0, MUTED));
+                        ui.label(text("The server returned an empty body.", FONT_BODY, MUTED));
                     } else {
                         code_view(ui, &mut self.response_code, self.wrap_response);
                     }
@@ -239,7 +244,7 @@ impl PingPong {
                                             .layout(Layout::top_down(Align::Min)),
                                     );
                                     cell.add(
-                                        egui::Label::new(mono(value, 11.5, color))
+                                        egui::Label::new(mono(value, RESPONSE_CODE_SIZE, color))
                                             .selectable(true)
                                             .extend(),
                                     );
@@ -258,7 +263,7 @@ impl PingPong {
                         "Connecting to your API · {:.1}s",
                         pending.started.elapsed().as_secs_f32()
                     ),
-                    12.0,
+                    FONT_BODY,
                     MUTED,
                 ));
             });
@@ -278,7 +283,7 @@ impl PingPong {
                         ui.add_space(10.0);
                         ui.label(text("That ping didn't make it.", 18.0, TEXT));
                         ui.add(
-                            egui::Label::new(text(error, 12.0, MUTED))
+                            egui::Label::new(text(error, FONT_BODY, MUTED))
                                 .wrap()
                                 .selectable(true),
                         );
@@ -300,7 +305,7 @@ impl PingPong {
                 |ui| {
                     if tiny {
                         ui.label(heading("Ready for a response", 16.0));
-                        ui.label(text("Send a request to see it here.", 11.5, MUTED));
+                        ui.label(text("Send a request to see it here.", FONT_SMALL, MUTED));
                         return;
                     }
                     Frame::new().fill(Color32::from_rgb(25, 28, 26)).stroke(Stroke::new(1.0_f32, BORDER))
@@ -312,17 +317,17 @@ impl PingPong {
                                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
                                 brand(ui.painter(), rect);
                             }
-                            ui.label(heading("Ready for a response", if compact { 17.0 } else { 20.0 }));
-                            ui.add(egui::Label::new(text("Send your request to see the status, headers, and body here.", 12.0, MUTED)).wrap());
+                            ui.label(heading("Ready for a response", if compact { 18.0 } else { FONT_TITLE }));
+                            ui.add(egui::Label::new(text("Send your request to see the status, headers, and body here.", FONT_BODY, MUTED)).wrap());
                             if !compact {
                                 ui.horizontal(|ui| {
                                     let shortcut_width = 145.0;
                                     ui.add_space(((ui.available_width() - shortcut_width) / 2.0).max(0.0));
                                     for key in [if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" }, "Enter"] {
                                         Frame::new().fill(SIDE).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(4).inner_margin(Margin::symmetric(6, 3))
-                                            .show(ui, |ui| { ui.label(mono(key, 10.0, MUTED)); });
+                                            .show(ui, |ui| { ui.label(mono(key, FONT_MICRO, MUTED)); });
                                     }
-                                    ui.label(text("to send", 11.0, DIM));
+                                    ui.label(text("to send", FONT_SMALL, DIM));
                                 });
                             }
                         });

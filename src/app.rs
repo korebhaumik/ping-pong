@@ -410,14 +410,14 @@ impl PingPong {
                         self.dialog = Some(Dialog::About);
                     }
                     ui.add_space(2.0);
-                    ui.label(heading("PingPong", 20.0));
+                    ui.label(heading("PingPong", FONT_TITLE));
                     ui.add_space(12.0);
-                    ui.label(text("/", 20.0, BORDER));
+                    ui.label(text("/", FONT_TITLE, BORDER));
                     ui.add_space(10.0);
-                    ui.label(text("Personal workspace", 12.0, MUTED));
+                    ui.label(text("Personal workspace", FONT_BODY, MUTED));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui
-                            .add(egui::Button::new(text("About", 12.0, MUTED)).frame(false))
+                            .add(egui::Button::new(text("About", FONT_BODY, MUTED)).frame(false))
                             .clicked()
                         {
                             self.dialog = Some(Dialog::About);
@@ -426,8 +426,12 @@ impl PingPong {
                         if ui
                             .add_enabled(
                                 self.pending.is_none(),
-                                egui::Button::new(text("{ }  Workspace variables", 12.0, MUTED))
-                                    .frame(false),
+                                egui::Button::new(text(
+                                    "{ }  Workspace variables",
+                                    FONT_BODY,
+                                    MUTED,
+                                ))
+                                .frame(false),
                             )
                             .clicked()
                         {
@@ -467,13 +471,13 @@ impl PingPong {
                         } else {
                             "Ready when you are"
                         },
-                        11.0,
+                        FONT_SMALL,
                         MUTED,
                     ));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        ui.label(text("Send request", 11.0, MUTED));
-                        ui.label(mono(shortcut("Enter"), 10.0, DIM));
+                        ui.label(text("Send request", FONT_SMALL, MUTED));
+                        ui.label(mono(shortcut("Enter"), FONT_MICRO, DIM));
                         ui.add_space(12.0);
                         let (divider, _) =
                             ui.allocate_exact_size(Vec2::new(1.0, 12.0), Sense::hover());
@@ -483,7 +487,7 @@ impl PingPong {
                             Stroke::new(1.0_f32, BORDER),
                         );
                         ui.add_space(12.0);
-                        ui.label(text("Saved on this device", 11.0, DIM));
+                        ui.label(text("Saved on this device", FONT_SMALL, DIM));
                     });
                 });
                 let edge = ui.max_rect().expand2(Vec2::new(24.0, 10.0));

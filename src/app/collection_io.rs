@@ -131,22 +131,25 @@ impl Transfer {
             } else {
                 "Save as"
             },
-            12.0,
+            FONT_BODY,
             MUTED,
         ));
         ui.horizontal(|ui| {
             let output = TextEdit::singleline(&mut self.path)
-                .font(FontId::monospace(12.0))
+                .font(FontId::monospace(BODY_CODE_SIZE))
                 .margin(egui::Margin::symmetric(10, 7))
-                .min_size(Vec2::new(0.0, 32.0))
-                .desired_width((ui.available_width() - 92.0).max(100.0))
+                .vertical_align(Align::Center)
+                .min_size(Vec2::new(0.0, CONTROL_HEIGHT_COMPACT))
+                .desired_width((ui.available_width() - 96.0).max(100.0))
                 .hint_text("/path/to/collection.json")
                 .show(ui);
-            crate::editor::paint_caret(ui, &output, 12.0);
+            crate::editor::paint_caret(ui, &output, BODY_CODE_SIZE);
             if ui
                 .add_enabled(
                     self.picker.is_none(),
-                    egui::Button::new(text("Choose…", 12.0, TEXT)),
+                    egui::Button::new(text("Choose…", FONT_BODY, TEXT))
+                        .min_size(Vec2::new(84.0, CONTROL_HEIGHT_COMPACT))
+                        .corner_radius(6),
                 )
                 .clicked()
             {
@@ -154,26 +157,40 @@ impl Transfer {
             }
         });
         if self.is_import() {
-            if ui.button(text("Load file", 11.5, MUTED)).clicked() {
-                match read_file(&self.path) {
-                    Ok(value) => {
-                        self.content = value;
-                        self.error = None;
-                    }
-                    Err(e) => {
-                        self.content.clear();
-                        self.error = Some(e);
+            ui.add_space(2.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add(
+                        egui::Button::new(text("Load file", FONT_SMALL, MUTED))
+                            .min_size(Vec2::new(0.0, 26.0))
+                            .corner_radius(5),
+                    )
+                    .clicked()
+                {
+                    match read_file(&self.path) {
+                        Ok(value) => {
+                            self.content = value;
+                            self.error = None;
+                        }
+                        Err(e) => {
+                            self.content.clear();
+                            self.error = Some(e);
+                        }
                     }
                 }
-            }
-            ui.label(text(
-                "PingPong or Postman v2 JSON · nested folders become request name prefixes.",
-                11.0,
-                DIM,
-            ));
+                ui.label(text(
+                    "PingPong or Postman v2 JSON · nested folders become request name prefixes.",
+                    FONT_SMALL,
+                    DIM,
+                ));
+            });
         } else {
+            ui.add_space(2.0);
             if ui
-                .checkbox(&mut self.postman, text("Postman v2.1 format", 12.0, MUTED))
+                .checkbox(
+                    &mut self.postman,
+                    text("Postman v2.1 format", FONT_BODY, MUTED),
+                )
                 .changed()
             {
                 if self.postman {
@@ -185,31 +202,46 @@ impl Transfer {
                 }
                 self.refresh(workspace);
             }
-            ui.label(text("Saved requests and collection variables, including credentials. Workspace variables stay here.",11.0,DIM));
+            ui.label(text(
+                "Saved requests and collection variables, including credentials. Workspace variables stay here.",
+                FONT_SMALL,
+                DIM,
+            ));
         }
+        ui.add_space(4.0);
         let editable = self.is_import();
-        egui::ScrollArea::both()
-            .id_salt("collection_json")
-            .max_height((ui.ctx().content_rect().height() - 350.0).clamp(100.0, 320.0))
+        egui::Frame::new()
+            .fill(SIDE)
+            .stroke(egui::Stroke::new(1.0_f32, BORDER))
+            .corner_radius(7)
+            .inner_margin(egui::Margin::symmetric(12, 10))
             .show(ui, |ui| {
-                let output = TextEdit::multiline(&mut self.content)
-                    .font(FontId::monospace(11.5))
-                    .code_editor()
-                    .desired_width(ui.available_width())
-                    .desired_rows(9)
-                    .interactive(editable)
-                    .hint_text("Paste collection JSON here")
-                    .show(ui);
-                crate::editor::paint_caret(ui, &output, 11.5);
+                egui::ScrollArea::both()
+                    .id_salt("collection_json")
+                    .max_height((ui.ctx().content_rect().height() - 370.0).clamp(100.0, 310.0))
+                    .show(ui, |ui| {
+                        let output = TextEdit::multiline(&mut self.content)
+                            .font(FontId::monospace(RESPONSE_CODE_SIZE))
+                            .code_editor()
+                            .frame(false)
+                            .margin(egui::Margin::ZERO)
+                            .desired_width(ui.available_width())
+                            .desired_rows(9)
+                            .interactive(editable)
+                            .hint_text("Paste collection JSON here")
+                            .show(ui);
+                        crate::editor::paint_caret(ui, &output, RESPONSE_CODE_SIZE);
+                    });
             });
         if let Some(error) = &self.error {
-            ui.label(text(error, 12.0, RED));
+            ui.add_space(4.0);
+            ui.label(text(error, FONT_BODY, RED));
         }
-        line(ui);
+        super::dialogs::footer_rule(ui);
         let mut close = false;
         let mut message = None;
         ui.horizontal(|ui| {
-            if ui.button("Cancel").clicked() {
+            if super::dialogs::modal_button(ui, "Cancel", false, false).clicked() {
                 close = true;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -220,13 +252,12 @@ impl Transfer {
                 } else {
                     "Export collection"
                 };
+                let ready = self.picker.is_none() && (self.is_import() || !self.content.is_empty());
                 if ui
-                    .add_enabled(
-                        self.picker.is_none() && (self.is_import() || !self.content.is_empty()),
-                        egui::Button::new(text(label, 12.5, SIDE))
-                            .fill(ACCENT)
-                            .min_size(Vec2::new(136.0, 36.0)),
-                    )
+                    .add_enabled_ui(ready, |ui| {
+                        super::dialogs::modal_button(ui, label, true, false)
+                    })
+                    .inner
                     .clicked()
                 {
                     let result = if self.is_import() {
@@ -245,7 +276,9 @@ impl Transfer {
                         Err(error) => self.error = Some(error),
                     }
                 }
-                if !self.is_import() && ui.button("Copy JSON").clicked() {
+                if !self.is_import()
+                    && super::dialogs::modal_button(ui, "Copy JSON", false, false).clicked()
+                {
                     ui.ctx().copy_text(self.content.clone());
                 }
             });
