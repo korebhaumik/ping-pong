@@ -84,9 +84,9 @@ pub fn annotate(ui: &egui::Ui, text: &str, output: &TextEditOutput, variables: &
                     )
                     .on_hover_ui(|ui| {
                         ui.set_max_width(360.0);
-                        ui.label(mono(format!("{{{{{name}}}}}"), 12.0, color));
+                        ui.label(mono(format!("{{{{{name}}}}}"), FONT_BODY, color));
                         if let Some(variable) = variable {
-                            ui.label(crate::theme::text(&variable.scope, 10.5, DIM));
+                            ui.label(crate::theme::text(&variable.scope, FONT_SMALL, DIM));
                             let values: HashMap<_, _> = variables
                                 .iter()
                                 .map(|v| (v.name.clone(), v.value.clone()))
@@ -103,18 +103,18 @@ pub fn annotate(ui: &egui::Ui, text: &str, output: &TextEditOutput, variables: &
                                         } else {
                                             &preview
                                         },
-                                        12.0,
+                                        FONT_BODY,
                                         TEXT,
                                     ));
                                 }
                                 Err(error) => {
-                                    ui.label(crate::theme::text(error, 11.5, RED));
+                                    ui.label(crate::theme::text(error, FONT_SMALL, RED));
                                 }
                             }
                         } else {
                             ui.label(crate::theme::text(
                                 "Not defined in this collection or workspace.",
-                                11.5,
+                                FONT_SMALL,
                                 RED,
                             ));
                         }

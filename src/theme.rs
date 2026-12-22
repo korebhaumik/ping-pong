@@ -15,10 +15,19 @@ pub const ACCENT_BG: Color32 = Color32::from_rgb(38, 46, 29);
 pub const RED: Color32 = Color32::from_rgb(234, 147, 139);
 pub const BLUE: Color32 = Color32::from_rgb(146, 186, 221);
 pub const AMBER: Color32 = Color32::from_rgb(225, 193, 137);
+pub const FONT_MICRO: f32 = 10.0;
+pub const FONT_SMALL: f32 = 11.0;
+pub const FONT_BODY: f32 = 12.0;
+pub const FONT_CONTROL: f32 = 13.0;
+pub const FONT_SUBTITLE: f32 = 14.0;
+pub const FONT_TITLE: f32 = 20.0;
 pub const BODY_CODE_SIZE: f32 = 12.0;
 pub const BODY_LINE_HEIGHT: f32 = 21.0;
 pub const RESPONSE_CODE_SIZE: f32 = 11.5;
 pub const RESPONSE_LINE_HEIGHT: f32 = 19.0;
+pub const CONTROL_HEIGHT: f32 = 34.0;
+pub const CONTROL_HEIGHT_COMPACT: f32 = 32.0;
+pub const MODAL_BUTTON_HEIGHT: f32 = 36.0;
 
 pub fn setup(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
@@ -64,18 +73,21 @@ pub fn setup(ctx: &egui::Context) {
     style.scroll_animation =
         egui::style::ScrollAnimation::new(1600.0, egui::emath::Rangef::new(0.08, 0.18));
     style.text_styles = [
-        (TextStyle::Small, FontId::proportional(11.0)),
-        (TextStyle::Body, FontId::proportional(13.0)),
-        (TextStyle::Button, FontId::proportional(13.0)),
+        (TextStyle::Small, FontId::proportional(FONT_SMALL)),
+        (TextStyle::Body, FontId::proportional(FONT_BODY)),
+        (TextStyle::Button, FontId::proportional(FONT_BODY)),
         (
             TextStyle::Heading,
-            FontId::new(24.0, FontFamily::Name("Heading".into())),
+            FontId::new(FONT_TITLE, FontFamily::Name("Heading".into())),
         ),
-        (TextStyle::Monospace, FontId::monospace(12.0)),
+        (TextStyle::Monospace, FontId::monospace(BODY_CODE_SIZE)),
     ]
     .into();
     style.spacing.item_spacing = Vec2::new(8.0, 8.0);
-    style.spacing.button_padding = Vec2::new(10.0, 6.0);
+    style.spacing.button_padding = Vec2::new(12.0, 6.0);
+    style.spacing.menu_margin = egui::Margin::same(6);
+    style.spacing.icon_spacing = 6.0;
+    style.spacing.combo_height = 240.0;
     style.spacing.interact_size = Vec2::new(28.0, 28.0);
     style.spacing.scroll.bar_width = 5.0;
     style.spacing.scroll.bar_inner_margin = 4.0;
@@ -196,10 +208,23 @@ pub fn pill(ui: &mut egui::Ui, value: &str, color: Color32, fill: Color32) {
     egui::Frame::new()
         .fill(fill)
         .corner_radius(4)
-        .inner_margin(egui::Margin::symmetric(7, 4))
+        .inner_margin(egui::Margin::symmetric(8, 4))
         .show(ui, |ui| {
-            ui.label(mono(value, 10.0, color));
+            ui.label(mono(value, FONT_MICRO, color));
         });
+}
+
+/// Aligns a ComboBox trigger height with adjacent inputs while keeping menu items compact.
+pub fn dropdown_scope<R>(
+    ui: &mut egui::Ui,
+    height: f32,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = height;
+        add(ui)
+    })
+    .inner
 }
 
 #[derive(Clone, Copy)]
@@ -353,7 +378,7 @@ pub fn action_button(
     primary: bool,
     width: f32,
 ) -> egui::Response {
-    action_button_sized(ui, icon, label, primary, Vec2::new(width, 34.0))
+    action_button_sized(ui, icon, label, primary, Vec2::new(width, CONTROL_HEIGHT))
 }
 
 pub fn action_button_sized(
@@ -396,7 +421,7 @@ pub fn action_button_sized(
         ui.painter(),
         egui::Rect::from_center_size(
             egui::pos2(rect.left() + 20.0, rect.center().y),
-            Vec2::splat(17.0),
+            Vec2::splat(16.0),
         ),
         icon,
         color,
@@ -405,7 +430,7 @@ pub fn action_button_sized(
         egui::pos2(rect.left() + 36.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
-        FontId::proportional(13.0),
+        FontId::proportional(FONT_CONTROL),
         color,
     );
     response
@@ -414,7 +439,7 @@ pub fn action_button_sized(
 pub fn tab(ui: &mut egui::Ui, label: &str, active: bool, count: Option<usize>) -> egui::Response {
     let width = ui
         .painter()
-        .layout_no_wrap(label.into(), FontId::proportional(13.0), TEXT)
+        .layout_no_wrap(label.into(), FontId::proportional(FONT_CONTROL), TEXT)
         .size()
         .x
         + 24.0
@@ -434,7 +459,7 @@ pub fn tab(ui: &mut egui::Ui, label: &str, active: bool, count: Option<usize>) -
         rect.left_center() + Vec2::new(10.0, 0.0),
         egui::Align2::LEFT_CENTER,
         label,
-        FontId::proportional(13.0),
+        FontId::proportional(FONT_CONTROL),
         MUTED.lerp_to_gamma(TEXT, selected),
     );
     if let Some(count) = count {
@@ -442,7 +467,7 @@ pub fn tab(ui: &mut egui::Ui, label: &str, active: bool, count: Option<usize>) -
             rect.right_center() - Vec2::new(12.0, 0.0),
             egui::Align2::RIGHT_CENTER,
             count.to_string(),
-            FontId::monospace(10.0),
+            FontId::monospace(FONT_MICRO),
             DIM.lerp_to_gamma(ACCENT, selected),
         );
     }

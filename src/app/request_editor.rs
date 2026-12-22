@@ -13,20 +13,22 @@ impl PingPong {
     pub(super) fn request_editor(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.horizontal(|ui| {
             let mut collection = self.workspace.draft.collection_id;
-            egui::ComboBox::from_id_salt("request_collection")
-                .width(110.0)
-                .wrap_mode(egui::TextWrapMode::Truncate)
-                .selected_text(text(
-                    self.workspace.collection_name(collection),
-                    11.5,
-                    MUTED,
-                ))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut collection, None, "Unfiled");
-                    for item in &self.workspace.collections {
-                        ui.selectable_value(&mut collection, Some(item.id), &item.name);
-                    }
-                });
+            dropdown_scope(ui, 30.0, |ui| {
+                egui::ComboBox::from_id_salt("request_collection")
+                    .width(120.0)
+                    .wrap_mode(egui::TextWrapMode::Truncate)
+                    .selected_text(text(
+                        self.workspace.collection_name(collection),
+                        FONT_BODY,
+                        MUTED,
+                    ))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut collection, None, "Unfiled");
+                        for item in &self.workspace.collections {
+                            ui.selectable_value(&mut collection, Some(item.id), &item.name);
+                        }
+                    });
+            });
             self.workspace.draft.collection_id = collection;
             ui.label(text("/", 16.0, DIM));
             let title_width = (ui.available_width()
@@ -69,22 +71,24 @@ impl PingPong {
                 .show(ui, |ui| {
                     ui.set_width(address_width - 18.0);
                     ui.horizontal(|ui| {
-                        egui::ComboBox::from_id_salt("http_method")
-                            .width(88.0)
-                            .selected_text(mono(
-                                &self.workspace.draft.method,
-                                12.0,
-                                method_color(&self.workspace.draft.method),
-                            ))
-                            .show_ui(ui, |ui| {
-                                for method in model::METHODS {
-                                    ui.selectable_value(
-                                        &mut self.workspace.draft.method,
-                                        method.into(),
-                                        mono(method, 12.0, method_color(method)),
-                                    );
-                                }
-                            });
+                        dropdown_scope(ui, CONTROL_HEIGHT_COMPACT, |ui| {
+                            egui::ComboBox::from_id_salt("http_method")
+                                .width(88.0)
+                                .selected_text(mono(
+                                    &self.workspace.draft.method,
+                                    FONT_BODY,
+                                    method_color(&self.workspace.draft.method),
+                                ))
+                                .show_ui(ui, |ui| {
+                                    for method in model::METHODS {
+                                        ui.selectable_value(
+                                            &mut self.workspace.draft.method,
+                                            method.into(),
+                                            mono(method, FONT_BODY, method_color(method)),
+                                        );
+                                    }
+                                });
+                        });
                         let (divider, _) =
                             ui.allocate_exact_size(Vec2::new(1.0, 24.0), Sense::hover());
                         ui.painter().vline(
@@ -123,13 +127,13 @@ impl PingPong {
                             crate::completion::before(ui, id, &mut self.workspace.draft.url);
                         let mut output = TextEdit::singleline(&mut self.workspace.draft.url)
                             .id(id)
-                            .font(FontId::monospace(12.5))
+                            .font(FontId::monospace(FONT_BODY))
                             .frame(false)
                             .margin(Margin::ZERO)
                             .vertical_align(Align::Center)
                             .hint_text("Enter a URL or paste a cURL command")
                             .desired_width(ui.available_width().max(100.0))
-                            .min_size(Vec2::new(0.0, 32.0))
+                            .min_size(Vec2::new(0.0, CONTROL_HEIGHT_COMPACT))
                             .show(ui);
                         crate::completion::after_with_caret_height(
                             ui,
@@ -227,7 +231,7 @@ impl PingPong {
                         RequestTab::Headers => "REQUEST HEADERS",
                         RequestTab::Body => "REQUEST BODY",
                     },
-                    9.5,
+                    FONT_MICRO,
                     DIM,
                 ));
             });
@@ -285,35 +289,37 @@ impl PingPong {
                         ui.spacing_mut().item_spacing.y = 8.0;
                         let auth = &mut self.workspace.draft.auth;
                         ui.horizontal(|ui| {
-                            ui.label(heading("Authorization", 14.0));
+                            ui.label(heading("Authorization", FONT_SUBTITLE));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                egui::ComboBox::from_id_salt("authorization_type")
-                                    .width(164.0)
-                                    .selected_text(text(auth_label(auth.kind), 12.0, TEXT))
-                                    .show_ui(ui, |ui| {
-                                        for kind in [
-                                            AuthKind::None,
-                                            AuthKind::Bearer,
-                                            AuthKind::Basic,
-                                            AuthKind::ApiKey,
-                                        ] {
-                                            ui.selectable_value(
-                                                &mut auth.kind,
-                                                kind,
-                                                text(auth_label(kind), 12.0, TEXT),
-                                            );
-                                        }
-                                    });
+                                dropdown_scope(ui, CONTROL_HEIGHT_COMPACT, |ui| {
+                                    egui::ComboBox::from_id_salt("authorization_type")
+                                        .width(164.0)
+                                        .selected_text(text(auth_label(auth.kind), FONT_BODY, TEXT))
+                                        .show_ui(ui, |ui| {
+                                            for kind in [
+                                                AuthKind::None,
+                                                AuthKind::Bearer,
+                                                AuthKind::Basic,
+                                                AuthKind::ApiKey,
+                                            ] {
+                                                ui.selectable_value(
+                                                    &mut auth.kind,
+                                                    kind,
+                                                    text(auth_label(kind), FONT_BODY, TEXT),
+                                                );
+                                            }
+                                        });
+                                });
                             });
                         });
                         line(ui);
                         fade_content(ui, auth.kind as u8);
                         match auth.kind {
                             AuthKind::None => {
-                                ui.label(text("No credentials added", 12.0, TEXT));
+                                ui.label(text("No credentials added", FONT_BODY, TEXT));
                                 ui.label(text(
                                     "Choose an auth type above if your API requires credentials.",
-                                    11.0,
+                                    FONT_SMALL,
                                     DIM,
                                 ));
                             }
@@ -326,7 +332,7 @@ impl PingPong {
                                     "Paste a token or use {{access_token}}",
                                     &variables,
                                 );
-                                ui.label(mono("Authorization: Bearer <token>", 11.0, DIM));
+                                ui.label(mono("Authorization: Bearer <token>", FONT_SMALL, DIM));
                             }
                             AuthKind::Basic => {
                                 ui.columns(2, |columns| {
@@ -349,7 +355,7 @@ impl PingPong {
                                 });
                                 ui.label(text(
                                     "Adds a Basic Authorization header to this request.",
-                                    11.0,
+                                    FONT_SMALL,
                                     DIM,
                                 ));
                             }
@@ -373,30 +379,32 @@ impl PingPong {
                                     );
                                 });
                                 ui.horizontal(|ui| {
-                                    ui.label(text("Add to", 12.0, MUTED));
-                                    egui::ComboBox::from_id_salt("api_key_location")
-                                        .width(140.0)
-                                        .selected_text(text(
-                                            if auth.location == KeyLocation::Header {
-                                                "Headers"
-                                            } else {
-                                                "Query params"
-                                            },
-                                            12.0,
-                                            TEXT,
-                                        ))
-                                        .show_ui(ui, |ui| {
-                                            ui.selectable_value(
-                                                &mut auth.location,
-                                                KeyLocation::Header,
-                                                text("Headers", 12.0, TEXT),
-                                            );
-                                            ui.selectable_value(
-                                                &mut auth.location,
-                                                KeyLocation::Query,
-                                                text("Query params", 12.0, TEXT),
-                                            );
-                                        });
+                                    ui.label(text("Add to", FONT_BODY, MUTED));
+                                    dropdown_scope(ui, CONTROL_HEIGHT_COMPACT, |ui| {
+                                        egui::ComboBox::from_id_salt("api_key_location")
+                                            .width(140.0)
+                                            .selected_text(text(
+                                                if auth.location == KeyLocation::Header {
+                                                    "Headers"
+                                                } else {
+                                                    "Query params"
+                                                },
+                                                FONT_BODY,
+                                                TEXT,
+                                            ))
+                                            .show_ui(ui, |ui| {
+                                                ui.selectable_value(
+                                                    &mut auth.location,
+                                                    KeyLocation::Header,
+                                                    text("Headers", FONT_BODY, TEXT),
+                                                );
+                                                ui.selectable_value(
+                                                    &mut auth.location,
+                                                    KeyLocation::Query,
+                                                    text("Query params", FONT_BODY, TEXT),
+                                                );
+                                            });
+                                    });
                                 });
                             }
                         }
@@ -405,11 +413,11 @@ impl PingPong {
                             ui.horizontal(|ui| {
                                 ui.checkbox(
                                     &mut self.reveal_auth,
-                                    text("Show credentials", 11.0, MUTED),
+                                    text("Show credentials", FONT_SMALL, MUTED),
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    ui.label(text("Variables supported", 10.5, DIM));
-                                    ui.label(mono("{{name}}", 10.5, AMBER));
+                                    ui.label(text("Variables supported", FONT_SMALL, DIM));
+                                    ui.label(mono("{{name}}", FONT_SMALL, AMBER));
                                 });
                             });
                         }
@@ -419,7 +427,7 @@ impl PingPong {
 
     fn body_editor(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().item_spacing.x = 6.0;
             for (kind, label) in [
                 (BodyKind::None, "None"),
                 (BodyKind::Json, "JSON"),
@@ -430,7 +438,7 @@ impl PingPong {
                         self.workspace.draft.body_kind == kind,
                         text(
                             label,
-                            11.0,
+                            FONT_SMALL,
                             if self.workspace.draft.body_kind == kind {
                                 ACCENT
                             } else {
@@ -444,12 +452,13 @@ impl PingPong {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.toggle_value(&mut self.wrap_body, text("Wrap", 11.0, MUTED));
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.toggle_value(&mut self.wrap_body, text("Wrap", FONT_SMALL, MUTED));
                 if self.workspace.draft.body_kind == BodyKind::Json
                     && ui
                         .add_enabled(
                             !self.workspace.draft.body.trim().is_empty(),
-                            egui::Button::new(text("Format JSON", 11.0, MUTED)).frame(false),
+                            egui::Button::new(text("Format JSON", FONT_SMALL, MUTED)).frame(false),
                         )
                         .clicked()
                 {
@@ -464,7 +473,7 @@ impl PingPong {
         });
         if self.workspace.draft.body_kind == BodyKind::None {
             ui.add_space(12.0);
-            ui.label(text("This request has no body.", 12.0, MUTED));
+            ui.label(text("This request has no body.", FONT_BODY, MUTED));
         } else {
             let json = self.workspace.draft.body_kind == BodyKind::Json;
             if json {
@@ -487,7 +496,7 @@ impl PingPong {
                         Ok(()) => ("Valid JSON".to_owned(), DIM),
                         Err(error) => (error.to_string(), RED),
                     };
-                    ui.label(text(label, 10.5, color));
+                    ui.label(text(label, FONT_SMALL, color));
                 }
             }
             let variables =
@@ -571,7 +580,7 @@ impl PingPong {
                                                 pos,
                                                 Align2::RIGHT_CENTER,
                                                 line.to_string(),
-                                                FontId::monospace(10.0),
+                                                FontId::monospace(FONT_MICRO),
                                                 DIM,
                                             );
                                         }
@@ -605,17 +614,17 @@ fn auth_field(
     hint: &str,
     variables: &[crate::completion::Variable],
 ) {
-    ui.label(text(label, 12.0, MUTED));
+    ui.label(text(label, FONT_BODY, MUTED));
     let id = ui.make_persistent_id(("auth_field", label));
     crate::completion::before(ui, id, value);
     let mut output = TextEdit::singleline(value)
         .id(id)
         .password(secret)
-        .font(FontId::monospace(12.0))
+        .font(FontId::monospace(BODY_CODE_SIZE))
         .margin(Margin::symmetric(10, 7))
         .desired_width(ui.available_width())
-        .min_size(Vec2::new(0.0, 32.0))
-        .hint_text(text(hint, 12.0, DIM))
+        .min_size(Vec2::new(0.0, CONTROL_HEIGHT_COMPACT))
+        .hint_text(text(hint, BODY_CODE_SIZE, DIM))
         .show(ui);
     crate::completion::after(ui, value, &mut output, variables);
 }
@@ -712,7 +721,7 @@ fn pair_editor(
                 } else {
                     "Request headers"
                 },
-                14.0,
+                FONT_SUBTITLE,
             ));
             ui.add_space(4.0);
             pair_table(ui, pairs, params, variables, columns)
@@ -750,7 +759,7 @@ fn pair_table(
             egui::pos2(left, header.center().y),
             egui::Align2::LEFT_CENTER,
             label,
-            FontId::proportional(12.0),
+            FontId::proportional(FONT_BODY),
             MUTED,
         );
     }
@@ -834,14 +843,14 @@ fn pair_table(
                             let mut field_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                             let mut output = TextEdit::singleline(value)
                                 .id(id)
-                                .font(FontId::monospace(12.0))
+                                .font(FontId::monospace(BODY_CODE_SIZE))
                                 .text_color(if pair.enabled { TEXT } else { DIM })
                                 .frame(false)
                                 .margin(Margin::ZERO)
                                 .vertical_align(Align::Center)
                                 .desired_width(rect.width())
                                 .min_size(rect.size())
-                                .hint_text(text(hint, 12.0, DIM))
+                                .hint_text(text(hint, BODY_CODE_SIZE, DIM))
                                 .show(&mut field_ui);
                             if column < 2 {
                                 crate::completion::after(ui, value, &mut output, variables);
