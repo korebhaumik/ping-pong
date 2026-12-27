@@ -110,7 +110,6 @@ impl PingPong {
                     ui.set_width(420.0);
                     if intro(
                         ui,
-                        Icon::Save,
                         "Keep your changes?",
                         "Save this request before moving on, or discard your latest edits.",
                     ) {
@@ -123,25 +122,24 @@ impl PingPong {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                pill(
-                                    ui,
+                                ui.label(mono(
                                     &self.workspace.draft.method,
+                                    FONT_SMALL,
                                     method_color(&self.workspace.draft.method),
-                                    ACCENT_BG,
-                                );
-                                ui.label(text(&self.workspace.draft.name, FONT_BODY, TEXT));
+                                ));
+                                ui.label(text(&self.workspace.draft.name, FONT_CONTROL, TEXT));
                             });
                         });
                     footer_rule(ui);
                     ui.horizontal(|ui| {
-                        if modal_button(ui, "Cancel", false, false).clicked() {
+                        if modal_button(ui, "Cancel", Tone::Quiet).clicked() {
                             choice = 1;
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if modal_button(ui, "Save & continue", true, false).clicked() {
+                            if modal_button(ui, "Save and continue", Tone::Primary).clicked() {
                                 choice = 2;
                             }
-                            if modal_button(ui, "Discard", false, true).clicked() {
+                            if modal_button(ui, "Discard", Tone::DangerQuiet).clicked() {
                                 choice = 3;
                             }
                         });
@@ -185,16 +183,16 @@ impl PingPong {
                 ui.set_width(if matches!(dialog, Dialog::Curl { .. }) { (ctx.content_rect().width() - 100.0).min(760.0) } else if matches!(dialog, Dialog::Variables(_) | Dialog::Transfer(_)) { (ctx.content_rect().width()-100.0).min(680.0) } else { 420.0 });
                 match &mut dialog {
                     Dialog::Transfer(draft) => {
-                        close |= intro(ui, Icon::Folder, if draft.is_import() { "Import collection" } else { "Export collection" }, "Move collections between PingPong and Postman using JSON files.");
+                        close |= intro(ui, if draft.is_import() { "Import collection" } else { "Export collection" }, "Move collections between PingPong and Postman using JSON files.");
                         let (done, message) = draft.show(ui, &mut self.workspace);
                         close |= done;
                         if let Some(message) = message { self.notify(&message); }
                     }
                     Dialog::Curl { command, wrap } => {
-                        close |= intro(ui, Icon::Copy, "cURL preview", "Review the command, then copy it when you're ready.");
+                        close |= intro(ui, "cURL preview", "Review the command, then copy it when you're ready.");
                         match command {
                             Ok(command) => {
-                                ui.horizontal(|ui| { ui.label(text("SHELL", FONT_MICRO, DIM)); ui.with_layout(Layout::right_to_left(Align::Center), |ui| { ui.toggle_value(wrap, text("Wrap", FONT_SMALL, MUTED)); }); });
+                                ui.with_layout(Layout::right_to_left(Align::Min), |ui| { icon_toggle(ui, Icon::Wrap, "Wrap long lines", wrap); });
                                 Frame::new().fill(SIDE).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(7).inner_margin(14).show(ui, |ui| {
                                     ScrollArea::new([!*wrap, true]).max_height((ctx.content_rect().height() - 280.0).clamp(100.0, 380.0)).auto_shrink([false, true]).show(ui, |ui| {
                                         let label = egui::Label::new(mono(command.as_str(), RESPONSE_CODE_SIZE, TEXT)).selectable(true);
@@ -206,23 +204,15 @@ impl PingPong {
                         }
                         footer_rule(ui);
                         ui.horizontal(|ui| {
-                            if modal_button(ui, "Close", false, false).clicked() { close = true; }
+                            if modal_button(ui, "Close", Tone::Quiet).clicked() { close = true; }
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let clicked = ui
-                                    .add_enabled_ui(command.is_ok(), |ui| {
-                                        modal_button(ui, "Copy cURL", true, false)
-                                    })
-                                    .inner
-                                    .clicked();
-                                if clicked && let Ok(command) = command {
-                                    ctx.copy_text(command.clone());
-                                    self.notify("Request copied as cURL");
-                                }
+                                if ui.add_enabled_ui(command.is_ok(), |ui| modal_button(ui, "Copy cURL", Tone::Primary)).inner.clicked()
+                                    && let Ok(command) = command { ctx.copy_text(command.clone()); self.notify("Request copied as cURL"); }
                             });
                         });
                     }
                     Dialog::Collection { id, name, error, fresh } => {
-                        close |= intro(ui, Icon::Folder, if id.is_some() { "Rename collection" } else { "New collection" }, "Give related requests a place of their own.");
+                        close |= intro(ui, if id.is_some() { "Rename collection" } else { "New collection" }, "Give related requests a place of their own.");
                         ui.label(text("Collection name", FONT_BODY, MUTED));
                         let output = TextEdit::singleline(name)
                             .font(FontId::proportional(FONT_BODY))
@@ -247,7 +237,7 @@ impl PingPong {
                         }
                     }
                     Dialog::SaveRequest { name, collection, error, fresh } => {
-                        close |= intro(ui, Icon::Save, "Save your request", "A name and a collection make it easy to find again.");
+                        close |= intro(ui, "Save your request", "A name and a collection make it easy to find again.");
                         ui.label(text("Request name", FONT_BODY, MUTED));
                         let output = TextEdit::singleline(name)
                             .font(FontId::proportional(FONT_BODY))
@@ -275,12 +265,16 @@ impl PingPong {
                         }
                     }
                     Dialog::Variables(draft) => {
-                        close |= intro(ui, Icon::Variables, if draft.scope.is_some() { "Collection variables" } else { "Workspace variables" }, "Define a value once. Use {{name}} in your requests.");
+                        close |= intro(ui, if draft.scope.is_some() { "Collection variables" } else { "Workspace variables" }, "Define a value once. Use {{name}} in your requests.");
+                        let row_height = std::mem::replace(
+                            &mut ui.spacing_mut().interact_size.y,
+                            MODAL_BUTTON_HEIGHT,
+                        );
                         ui.horizontal(|ui| {
                             ui.label(text("Scope", FONT_BODY, MUTED));
                             let label = draft.scope.and_then(|id| draft.collections.iter().find(|c| c.id == id)).map_or("Workspace", |c| c.name.as_str());
                             dropdown_scope(ui, MODAL_BUTTON_HEIGHT, |ui| {
-                                egui::ComboBox::from_id_salt("variable_scope")
+                                combo("variable_scope")
                                     .width(240.0)
                                     .wrap_mode(egui::TextWrapMode::Truncate)
                                     .selected_text(text(label, FONT_BODY, TEXT))
@@ -292,6 +286,7 @@ impl PingPong {
                                     });
                             });
                         });
+                        ui.spacing_mut().interact_size.y = row_height;
                         ui.label(text(if draft.scope.is_some() { "Values here override workspace variables for this collection." } else { "Available to every request. Collection values take precedence." }, FONT_SMALL, DIM));
                         ui.add_space(8.0);
                         let variables = crate::completion::variables_from_rows(&draft.global, draft.scope.and_then(|id| draft.collections.iter().find(|c|c.id==id)).map(|c|(c.name.as_str(),c.variables.as_slice())));
@@ -309,35 +304,38 @@ impl PingPong {
                     }
                     Dialog::DeleteCollection(id) => {
                         let name = self.workspace.collection_name(Some(*id)).to_string();
-                        close |= intro(ui, Icon::Trash, "Delete collection?", &format!("Remove \"{name}\" and its collection variables. Requests will move to Unfiled."));
+                        close |= intro(ui, "Delete collection?", &format!("Remove \"{name}\" and its collection variables. Requests will move to Unfiled."));
                         let (cancel, delete) = footer(ui, "Delete collection", true);
                         close |= cancel;
                         if delete { self.workspace.remove_collection(*id); self.notify("Collection removed. Requests moved to Unfiled."); close = true; }
                     }
                     Dialog::DeleteRequest(id) => {
                         let name = self.workspace.requests.iter().find(|r| r.id == *id).map_or("this request", |r| r.name.as_str());
-                        close |= intro(ui, Icon::Trash, "Delete request?", &format!("Remove \"{name}\" from your saved requests."));
+                        close |= intro(ui, "Delete request?", &format!("Remove \"{name}\" from your saved requests."));
                         let (cancel, delete) = footer(ui, "Delete request", true);
                         close |= cancel;
                         if delete { self.apply_action(Action::Delete(*id)); close = true; }
                     }
                     Dialog::ClearHistory => {
-                        close |= intro(ui, Icon::Clock, "Clear request history?", "Remove the recent activity on this device. Your saved requests will stay in their collections.");
+                        close |= intro(ui, "Clear request history?", "Remove the recent activity on this device. Your saved requests will stay in their collections.");
                         let (cancel, delete) = footer(ui, "Clear history", true);
                         close |= cancel;
                         if delete { self.workspace.history.clear(); self.notify("History cleared"); close = true; }
                     }
                     Dialog::About => {
-                        close |= intro(ui, Icon::Folder, "A little about PingPong", "A small, focused home for the requests you make every day.");
-                        for (key, label) in [("↵", "Send request"), ("N", "New request"), ("S", "Save request"), ("L", "Focus URL")] {
-                            ui.horizontal(|ui| { ui.label(mono(shortcut(key), FONT_BODY, ACCENT)); ui.label(text(label, FONT_BODY, MUTED)); });
+                        close |= intro(ui, "PingPong", "A small, native HTTP client.");
+                        for (key, label) in [("↵", "Send request"), ("N", "New request"), ("S", "Save request"), ("L", "Edit the URL"), ("B", "Show or hide the sidebar")] {
+                            ui.horizontal(|ui| {
+                                ui.label(text(label, FONT_BODY, MUTED));
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| { ui.label(mono(shortcut(key), FONT_BODY, TEXT)); });
+                            });
                         }
                         ui.add_space(12.0);
                         ui.label(text("Collections, variables, and history are stored on this device.", FONT_SMALL, DIM));
                         footer_rule(ui);
                         ui.horizontal(|ui| {
                             ui.label(mono(concat!("v", env!("CARGO_PKG_VERSION")), FONT_SMALL, DIM));
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| { if modal_button(ui, "Done", true, false).clicked() { close = true; } });
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| { if modal_button(ui, "Done", Tone::Primary).clicked() { close = true; } });
                         });
                     }
                 }
@@ -354,7 +352,7 @@ impl PingPong {
         if let Some((message, time)) = &self.toast {
             if time.elapsed() < Duration::from_secs(4) {
                 egui::Area::new(egui::Id::new("toast"))
-                    .anchor(egui::Align2::CENTER_BOTTOM, Vec2::new(0.0, -7.0))
+                    .anchor(egui::Align2::CENTER_BOTTOM, Vec2::new(0.0, -1.0))
                     .order(egui::Order::Foreground)
                     .show(ctx, |ui| {
                         Frame::new()
@@ -382,7 +380,7 @@ pub(super) fn collection_picker(
     selected: &mut Option<u64>,
 ) {
     dropdown_scope(ui, MODAL_BUTTON_HEIGHT, |ui| {
-        egui::ComboBox::from_id_salt(id)
+        combo(id)
             .wrap_mode(egui::TextWrapMode::Truncate)
             .width(ui.available_width().min(372.0))
             .selected_text(text(workspace.collection_name(*selected), FONT_BODY, TEXT))
@@ -397,9 +395,9 @@ pub(super) fn collection_picker(
 
 fn modal_frame() -> Frame {
     Frame::new()
-        .fill(SURFACE)
+        .fill(BG)
         .stroke(Stroke::new(1.0_f32, BORDER))
-        .corner_radius(14)
+        .corner_radius(16)
         .inner_margin(24)
         .shadow(egui::epaint::Shadow {
             offset: [0, 12],
@@ -409,13 +407,9 @@ fn modal_frame() -> Frame {
         })
 }
 
-fn intro(ui: &mut egui::Ui, icon: Icon, title: &str, subtitle: &str) -> bool {
+fn intro(ui: &mut egui::Ui, title: &str, subtitle: &str) -> bool {
     let mut close = false;
     ui.horizontal_top(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
-        ui.painter().rect_filled(rect, 9, ACCENT_BG);
-        draw_icon(ui.painter(), rect.shrink(8.0), icon, ACCENT);
-        ui.add_space(4.0);
         ui.vertical(|ui| {
             ui.set_width(ui.available_width() - 38.0);
             ui.label(heading(title, FONT_TITLE));
@@ -423,7 +417,7 @@ fn intro(ui: &mut egui::Ui, icon: Icon, title: &str, subtitle: &str) -> bool {
         });
         close = icon_button(ui, Icon::Close, "Close dialog").clicked();
     });
-    ui.add_space(16.0);
+    ui.add_space(12.0);
     close
 }
 
@@ -444,45 +438,25 @@ fn footer(ui: &mut egui::Ui, label: &str, destructive: bool) -> (bool, bool) {
     footer_rule(ui);
     let mut result = (false, false);
     ui.horizontal(|ui| {
-        result.0 = modal_button(ui, "Cancel", false, false).clicked();
+        result.0 = modal_button(ui, "Cancel", Tone::Quiet).clicked();
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            result.1 = modal_button(ui, label, true, destructive).clicked();
+            result.1 = modal_button(
+                ui,
+                label,
+                if destructive {
+                    Tone::Danger
+                } else {
+                    Tone::Primary
+                },
+            )
+            .clicked();
         });
     });
     result
 }
 
-pub(super) fn modal_button(
-    ui: &mut egui::Ui,
-    label: &str,
-    primary: bool,
-    destructive: bool,
-) -> egui::Response {
-    let color = if primary {
-        SIDE
-    } else if destructive {
-        RED
-    } else {
-        TEXT
-    };
-    ui.add(
-        egui::Button::new(text(label, FONT_BODY, color))
-            .min_size(Vec2::new(88.0, MODAL_BUTTON_HEIGHT))
-            .corner_radius(7)
-            .fill(if primary {
-                if destructive { RED } else { ACCENT }
-            } else {
-                HOVER
-            })
-            .stroke(Stroke::new(
-                1.0_f32,
-                if primary {
-                    Color32::TRANSPARENT
-                } else {
-                    BORDER
-                },
-            )),
-    )
+pub(super) fn modal_button(ui: &mut egui::Ui, label: &str, tone: Tone) -> egui::Response {
+    button(ui, None, label, tone, Vec2::new(88.0, MODAL_BUTTON_HEIGHT))
 }
 
 fn variable_table(
@@ -499,12 +473,12 @@ fn variable_table(
     let width = ui.available_width();
     let (header, _) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::hover());
     let middle = header.left() + 230.0;
-    for (left, title) in [(header.left() + 43.0, "NAME"), (middle + 12.0, "VALUE")] {
+    for (left, title) in [(header.left() + 43.0, "Name"), (middle + 12.0, "Value")] {
         ui.painter().text(
             egui::pos2(left, header.center().y),
             egui::Align2::LEFT_CENTER,
             title,
-            FontId::proportional(FONT_MICRO),
+            FontId::proportional(FONT_SMALL),
             DIM,
         );
     }
@@ -536,7 +510,12 @@ fn variable_table(
                         rect.left_center() + Vec2::new(19.0, 0.0),
                         Vec2::splat(22.0),
                     );
-                    ui.put(check, egui::Checkbox::without_text(&mut row.enabled));
+                    if !row.key.is_empty() || !row.value.is_empty() {
+                        let mut check_ui = ui.new_child(
+                            egui::UiBuilder::new().max_rect(check.shrink2(Vec2::new(3.0, 0.0))),
+                        );
+                        check_box(&mut check_ui, &mut row.enabled, "Use this variable", false);
+                    }
                     let key = egui::Rect::from_min_max(
                         rect.min + Vec2::new(43.0, 4.0),
                         egui::pos2(middle - 12.0, rect.bottom() - 4.0),
@@ -557,9 +536,9 @@ fn variable_table(
                             .vertical_align(Align::Center)
                             .desired_width(bounds.width())
                             .min_size(bounds.size())
-                            .hint_text(text(hint, BODY_CODE_SIZE, DIM))
+                            .hint_text(text(hint, FONT_BODY, DIM))
                             .show(&mut field_ui);
-                        crate::editor::paint_caret(ui, &output, BODY_CODE_SIZE);
+                        crate::editor::paint_caret(ui, &output, FONT_BODY);
                         crate::variable_view::annotate(ui, field, &output, variables);
                     }
                     let close = egui::Rect::from_center_size(

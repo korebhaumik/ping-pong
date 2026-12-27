@@ -11,10 +11,11 @@ pub const TEXT: Color32 = Color32::from_rgb(234, 236, 229);
 pub const MUTED: Color32 = Color32::from_rgb(141, 149, 140);
 pub const DIM: Color32 = Color32::from_rgb(111, 120, 111);
 pub const ACCENT: Color32 = Color32::from_rgb(211, 233, 155);
-pub const ACCENT_BG: Color32 = Color32::from_rgb(38, 46, 29);
+pub const SELECTED: Color32 = Color32::from_rgb(38, 46, 29);
 pub const RED: Color32 = Color32::from_rgb(234, 147, 139);
 pub const BLUE: Color32 = Color32::from_rgb(146, 186, 221);
 pub const AMBER: Color32 = Color32::from_rgb(225, 193, 137);
+pub const VIOLET: Color32 = Color32::from_rgb(194, 163, 218);
 pub const FONT_MICRO: f32 = 10.0;
 pub const FONT_SMALL: f32 = 11.0;
 pub const FONT_BODY: f32 = 12.0;
@@ -104,6 +105,13 @@ pub fn setup(ctx: &egui::Context) {
     style.visuals.code_bg_color = SIDE;
     style.visuals.window_stroke = Stroke::new(1.0_f32, BORDER);
     style.visuals.window_corner_radius = 12.into();
+    style.visuals.menu_corner_radius = 10.into();
+    style.visuals.popup_shadow = egui::epaint::Shadow {
+        offset: [0, 8],
+        blur: 24,
+        spread: 0,
+        color: Color32::from_black_alpha(110),
+    };
     style.visuals.selection.bg_fill = Color32::from_rgb(67, 79, 44);
     style.visuals.selection.stroke = Stroke::new(1.0_f32, ACCENT);
     for widget in [
@@ -122,8 +130,8 @@ pub fn setup(ctx: &egui::Context) {
     style.visuals.widgets.hovered.weak_bg_fill = HOVER;
     style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, DIM);
     style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, TEXT);
-    style.visuals.widgets.active.bg_fill = ACCENT_BG;
-    style.visuals.widgets.active.weak_bg_fill = ACCENT_BG;
+    style.visuals.widgets.active.bg_fill = SELECTED;
+    style.visuals.widgets.active.weak_bg_fill = SELECTED;
     style.visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, ACCENT);
     style.visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
     style.visuals.hyperlink_color = ACCENT;
@@ -204,14 +212,16 @@ pub fn line(ui: &mut egui::Ui) {
     );
 }
 
-pub fn pill(ui: &mut egui::Ui, value: &str, color: Color32, fill: Color32) {
-    egui::Frame::new()
-        .fill(fill)
-        .corner_radius(4)
-        .inner_margin(egui::Margin::symmetric(8, 4))
-        .show(ui, |ui| {
-            ui.label(mono(value, FONT_MICRO, color));
-        });
+pub fn pill(ui: &mut egui::Ui, value: &str, color: Color32) {
+    let font = FontId::new(FONT_SMALL, FontFamily::Name("Heading".into()));
+    let galley = ui.painter().layout_no_wrap(value.into(), font, color);
+    let (rect, response) =
+        ui.allocate_exact_size(galley.size() + Vec2::new(18.0, 9.0), egui::Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, value));
+    ui.painter()
+        .rect_filled(rect, 8, color.gamma_multiply(0.14));
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, color);
 }
 
 /// Aligns a ComboBox trigger height with adjacent inputs while keeping menu items compact.
@@ -227,6 +237,176 @@ pub fn dropdown_scope<R>(
     .inner
 }
 
+/// Single-line text that ends with an ellipsis instead of leaving its column.
+pub fn truncated(
+    ui: &egui::Ui,
+    left_center: egui::Pos2,
+    value: &str,
+    font: FontId,
+    color: Color32,
+    width: f32,
+) {
+    let mut job = egui::text::LayoutJob::simple_singleline(value.into(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.0));
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    ui.painter().galley(
+        left_center - Vec2::new(0.0, galley.size().y / 2.0),
+        galley,
+        color,
+    );
+}
+
+/// Drop the resting fill and border so a control sits inside another surface.
+pub fn quiet(ui: &mut egui::Ui) {
+    let widget = &mut ui.visuals_mut().widgets.inactive;
+    widget.weak_bg_fill = Color32::TRANSPARENT;
+    widget.bg_stroke = Stroke::NONE;
+    ui.visuals_mut().widgets.hovered.bg_stroke = Stroke::NONE;
+}
+
+pub fn combo(id: impl std::hash::Hash) -> egui::ComboBox {
+    egui::ComboBox::from_id_salt(id).icon(|ui, rect, visuals, _open| {
+        draw_icon(
+            ui.painter(),
+            egui::Rect::from_center_size(rect.center(), Vec2::splat(13.0)),
+            Icon::ChevronDown,
+            visuals.fg_stroke.color,
+        );
+    })
+}
+
+/// Mutually exclusive choices on one track. Returns the index that was clicked.
+pub fn segmented(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash,
+    labels: &[&str],
+    selected: usize,
+    full_width: bool,
+) -> Option<usize> {
+    let font = FontId::proportional(FONT_BODY);
+    let mut widths: Vec<f32> = labels
+        .iter()
+        .map(|label| {
+            ui.painter()
+                .layout_no_wrap((*label).into(), font.clone(), TEXT)
+                .size()
+                .x
+                + 24.0
+        })
+        .collect();
+    if full_width {
+        widths.fill((ui.available_width() - 6.0) / labels.len() as f32);
+    }
+    let size = Vec2::new(widths.iter().sum::<f32>() + 6.0, CONTROL_HEIGHT_COMPACT);
+    let (track, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    ui.painter().rect(
+        track,
+        8,
+        SIDE,
+        Stroke::new(1.0_f32, BORDER),
+        egui::StrokeKind::Inside,
+    );
+    let id = ui.id().with(id);
+    let mut clicked = None;
+    let mut left = track.left() + 3.0;
+    for (index, (label, width)) in labels.iter().zip(widths).enumerate() {
+        let rect = egui::Rect::from_min_size(
+            egui::pos2(left, track.top() + 3.0),
+            Vec2::new(width, track.height() - 6.0),
+        );
+        left += width;
+        let response = ui.interact(rect, id.with(index), egui::Sense::click());
+        let active = index == selected;
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::WidgetType::RadioButton,
+                ui.is_enabled(),
+                active,
+                *label,
+            )
+        });
+        let chosen = motion(ui, &response, "selected", active);
+        let hover = motion(ui, &response, "hover", response.hovered());
+        ui.painter()
+            .rect_filled(rect, 6, Color32::TRANSPARENT.lerp_to_gamma(HOVER, chosen));
+        focus_ring(ui, &response, rect, 6);
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            font.clone(),
+            MUTED.lerp_to_gamma(TEXT, chosen.max(hover)),
+        );
+        if response.clicked() {
+            clicked = Some(index);
+        }
+    }
+    clicked
+}
+
+fn focus_ring(ui: &egui::Ui, response: &egui::Response, rect: egui::Rect, radius: u8) {
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.5_f32, ACCENT),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
+/// `label` always names the control for assistive tech; `show_label` paints it.
+pub fn check_box(
+    ui: &mut egui::Ui,
+    value: &mut bool,
+    label: &str,
+    show_label: bool,
+) -> egui::Response {
+    const BOX: f32 = 16.0;
+    let galley = show_label.then(|| {
+        ui.painter()
+            .layout_no_wrap(label.into(), FontId::proportional(FONT_BODY), MUTED)
+    });
+    let width = BOX + galley.as_ref().map_or(0.0, |galley| galley.size().x + 8.0);
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, 22.0), egui::Sense::click());
+    if response.clicked() {
+        *value = !*value;
+        response.mark_changed();
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *value, label)
+    });
+    let on = motion(ui, &response, "on", *value);
+    let hover = motion(ui, &response, "hover", response.hovered());
+    let mark = egui::Rect::from_min_size(
+        egui::pos2(rect.left(), rect.center().y - BOX / 2.0),
+        Vec2::splat(BOX),
+    );
+    ui.painter().rect(
+        mark,
+        4,
+        SIDE.lerp_to_gamma(BORDER, on),
+        Stroke::new(1.0_f32, BORDER.lerp_to_gamma(DIM, hover.max(on * 0.6))),
+        egui::StrokeKind::Inside,
+    );
+    focus_ring(ui, &response, mark, 4);
+    if on > 0.0 {
+        ui.painter().line(
+            vec![
+                mark.min + Vec2::new(4.2, 8.2),
+                mark.min + Vec2::new(7.0, 11.0),
+                mark.min + Vec2::new(11.8, 5.4),
+            ],
+            Stroke::new(1.6_f32, TEXT.gamma_multiply(on)),
+        );
+    }
+    if let Some(galley) = galley {
+        let position = egui::pos2(mark.right() + 8.0, rect.center().y - galley.size().y / 2.0);
+        ui.painter().galley(position, galley, MUTED);
+    }
+    response
+}
+
 #[derive(Clone, Copy)]
 pub enum Icon {
     Plus,
@@ -235,13 +415,16 @@ pub enum Icon {
     Copy,
     Search,
     Trash,
-    Clock,
-    Folder,
     Close,
     ChevronUp,
     ChevronDown,
-    Variables,
+    ChevronRight,
     Sidebar,
+    NewFolder,
+    Import,
+    FoldAll,
+    UnfoldAll,
+    Wrap,
 }
 
 pub fn draw_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, color: Color32) {
@@ -262,23 +445,62 @@ pub fn draw_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, color: C
             );
             seg([-0.35, -0.9], [-0.35, 0.9]);
         }
-        Icon::Variables => {
-            seg([-0.3, -1.0], [-0.8, -1.0]);
-            seg([-0.8, -1.0], [-0.8, -0.2]);
-            seg([-0.8, -0.2], [-1.0, 0.0]);
-            seg([-1.0, 0.0], [-0.8, 0.2]);
-            seg([-0.8, 0.2], [-0.8, 1.0]);
-            seg([-0.8, 1.0], [-0.3, 1.0]);
-            seg([0.3, -1.0], [0.8, -1.0]);
-            seg([0.8, -1.0], [0.8, -0.2]);
-            seg([0.8, -0.2], [1.0, 0.0]);
-            seg([1.0, 0.0], [0.8, 0.2]);
-            seg([0.8, 0.2], [0.8, 1.0]);
-            seg([0.8, 1.0], [0.3, 1.0]);
+        Icon::NewFolder => {
+            painter.line(
+                vec![
+                    p(0.2, 0.8),
+                    p(-1.0, 0.8),
+                    p(-1.0, -0.8),
+                    p(-0.3, -0.8),
+                    p(0.05, -0.4),
+                    p(1.0, -0.4),
+                    p(1.0, 0.0),
+                ],
+                stroke,
+            );
+            seg([0.75, 0.3], [0.75, 1.2]);
+            seg([0.3, 0.75], [1.2, 0.75]);
+        }
+        Icon::Import => {
+            seg([0.0, -1.0], [0.0, 0.35]);
+            seg([-0.5, -0.15], [0.0, 0.35]);
+            seg([0.5, -0.15], [0.0, 0.35]);
+            painter.line(
+                vec![p(-1.0, 0.3), p(-1.0, 0.95), p(1.0, 0.95), p(1.0, 0.3)],
+                stroke,
+            );
+        }
+        Icon::FoldAll => {
+            painter.line(vec![p(-0.6, -1.0), p(0.0, -0.4), p(0.6, -1.0)], stroke);
+            painter.line(vec![p(-0.6, 1.0), p(0.0, 0.4), p(0.6, 1.0)], stroke);
+        }
+        Icon::UnfoldAll => {
+            painter.line(vec![p(-0.6, -0.4), p(0.0, -1.0), p(0.6, -0.4)], stroke);
+            painter.line(vec![p(-0.6, 0.4), p(0.0, 1.0), p(0.6, 0.4)], stroke);
+        }
+        Icon::Wrap => {
+            seg([-1.0, -0.8], [1.0, -0.8]);
+            painter.line(
+                vec![
+                    p(-1.0, 0.0),
+                    p(0.7, 0.0),
+                    p(1.0, 0.3),
+                    p(0.7, 0.7),
+                    p(0.0, 0.7),
+                ],
+                stroke,
+            );
+            seg([0.35, 0.35], [0.0, 0.7]);
+            seg([0.35, 1.05], [0.0, 0.7]);
+            seg([-1.0, 0.7], [-0.5, 0.7]);
         }
         Icon::ChevronUp => {
             seg([-0.7, 0.3], [0.0, -0.4]);
             seg([0.0, -0.4], [0.7, 0.3]);
+        }
+        Icon::ChevronRight => {
+            seg([-0.3, -0.7], [0.4, 0.0]);
+            seg([0.4, 0.0], [-0.3, 0.7]);
         }
         Icon::ChevronDown => {
             seg([-0.7, -0.3], [0.0, 0.4]);
@@ -335,161 +557,317 @@ pub fn draw_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, color: C
             seg([-0.6, 0.9], [0.6, 0.9]);
             seg([0.6, 0.9], [0.7, -0.5]);
         }
-        Icon::Clock => {
-            painter.circle_stroke(c, s, stroke);
-            seg([0.0, -0.6], [0.0, 0.0]);
-            seg([0.0, 0.0], [0.5, 0.3]);
-        }
-        Icon::Folder => {
-            painter.rect_stroke(
-                egui::Rect::from_min_max(p(-1.0, -0.5), p(1.0, 0.9)),
-                2,
-                stroke,
-                egui::StrokeKind::Inside,
-            );
-            seg([-1.0, -0.5], [-1.0, -0.9]);
-            seg([-1.0, -0.9], [-0.2, -0.9]);
-            seg([-0.2, -0.9], [0.2, -0.5]);
-        }
     }
 }
 
 pub fn icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> egui::Response {
+    icon_control(ui, icon, tooltip, None)
+}
+
+pub fn icon_toggle(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    tooltip: &str,
+    value: &mut bool,
+) -> egui::Response {
+    let response = icon_control(ui, icon, tooltip, Some(*value));
+    if response.clicked() {
+        *value = !*value;
+    }
+    response
+}
+
+fn icon_control(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    tooltip: &str,
+    toggled: Option<bool>,
+) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::click());
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tooltip)
+    response.widget_info(|| match toggled {
+        Some(value) => {
+            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), value, tooltip)
+        }
+        None => egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tooltip),
     });
     let hover = motion(ui, &response, "hover", response.hovered());
-    ui.painter()
-        .rect_filled(rect, 5, Color32::TRANSPARENT.lerp_to_gamma(HOVER, hover));
+    let on = motion(ui, &response, "on", toggled.unwrap_or(false));
+    ui.painter().rect_filled(
+        rect,
+        7,
+        Color32::TRANSPARENT.lerp_to_gamma(HOVER, hover.max(on)),
+    );
+    focus_ring(ui, &response, rect, 7);
     draw_icon(
         ui.painter(),
         rect.shrink(5.0),
         icon,
-        MUTED.lerp_to_gamma(TEXT, hover),
+        MUTED.lerp_to_gamma(TEXT, hover.max(on)),
     );
     response.on_hover_text(tooltip)
 }
 
-pub fn action_button(
-    ui: &mut egui::Ui,
-    icon: Icon,
-    label: &str,
-    primary: bool,
-    width: f32,
-) -> egui::Response {
-    action_button_sized(ui, icon, label, primary, Vec2::new(width, CONTROL_HEIGHT))
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tone {
+    Primary,
+    Quiet,
+    Danger,
+    DangerQuiet,
 }
 
-pub fn action_button_sized(
+pub fn button(
     ui: &mut egui::Ui,
-    icon: Icon,
+    icon: Option<Icon>,
     label: &str,
-    primary: bool,
-    size: Vec2,
+    tone: Tone,
+    min_size: Vec2,
 ) -> egui::Response {
+    const ICON: f32 = 17.0;
+    let (fill, color) = match tone {
+        Tone::Primary => (ACCENT, SIDE),
+        Tone::Danger => (RED, SIDE),
+        Tone::Quiet => (SURFACE, TEXT),
+        Tone::DangerQuiet => (SURFACE, RED),
+    };
+    let solid = matches!(tone, Tone::Primary | Tone::Danger);
+    let galley = ui.painter().layout_no_wrap(
+        label.into(),
+        FontId::new(FONT_CONTROL, FontFamily::Name("Heading".into())),
+        color,
+    );
+    let lead = if icon.is_some() { ICON + 7.0 } else { 0.0 };
+    let content = lead + galley.size().x;
+    let size = Vec2::new(min_size.x.max(content + 28.0), min_size.y);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
     });
-    let focused = response.has_focus();
     let hover = motion(ui, &response, "hover", response.hovered());
-    let pressed = motion(
-        ui,
-        &response,
-        "pressed",
-        response.is_pointer_button_down_on(),
-    );
-    let fill = if primary {
-        ACCENT
-            .lerp_to_gamma(Color32::from_rgb(223, 241, 178), hover)
-            .lerp_to_gamma(Color32::from_rgb(192, 214, 139), pressed * 0.45)
+    let held = response.is_pointer_button_down_on();
+    let pressed = motion(ui, &response, "pressed", held);
+    let lifted = if solid {
+        fill.lerp_to_gamma(Color32::WHITE, 0.22)
     } else {
-        SURFACE
-            .lerp_to_gamma(HOVER, hover)
-            .lerp_to_gamma(ACCENT_BG, pressed * 0.5)
+        HOVER
     };
-    let color = if primary { SIDE } else { TEXT };
     ui.painter().rect(
         rect,
-        7,
-        fill,
-        Stroke::new(1.0_f32, if primary || focused { ACCENT } else { BORDER }),
+        8,
+        fill.lerp_to_gamma(lifted, hover)
+            .lerp_to_gamma(SIDE, pressed * 0.18),
+        if solid {
+            Stroke::NONE
+        } else {
+            Stroke::new(1.0_f32, BORDER)
+        },
         egui::StrokeKind::Inside,
     );
-    draw_icon(
-        ui.painter(),
-        egui::Rect::from_center_size(
-            egui::pos2(rect.left() + 20.0, rect.center().y),
-            Vec2::splat(16.0),
-        ),
-        icon,
-        color,
-    );
-    ui.painter().text(
-        egui::pos2(rect.left() + 36.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(FONT_CONTROL),
-        color,
-    );
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect.shrink(2.0),
+            6,
+            Stroke::new(1.5_f32, if solid { SIDE } else { ACCENT }),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let left = rect.center().x - content / 2.0;
+    if let Some(icon) = icon {
+        draw_icon(
+            ui.painter(),
+            egui::Rect::from_center_size(
+                egui::pos2(left + ICON / 2.0, rect.center().y),
+                Vec2::splat(ICON),
+            ),
+            icon,
+            color,
+        );
+    }
+    let position = egui::pos2(left + lead, rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(position, galley, color);
     response
 }
 
 pub fn tab(ui: &mut egui::Ui, label: &str, active: bool, count: Option<usize>) -> egui::Response {
-    let width = ui
+    let font = FontId::proportional(FONT_CONTROL);
+    let label_width = ui
         .painter()
-        .layout_no_wrap(label.into(), FontId::proportional(FONT_CONTROL), TEXT)
+        .layout_no_wrap(label.into(), font.clone(), TEXT)
         .size()
-        .x
-        + 24.0
-        + if count.is_some() { 22.0 } else { 0.0 };
+        .x;
+    let count = count.filter(|count| *count > 0).map(|c| c.to_string());
+    let badge = count
+        .as_ref()
+        .map_or(0.0, |count| 12.0 + count.len() as f32 * 6.0);
+    let width = label_width + 20.0 + if badge > 0.0 { badge + 6.0 } else { 0.0 };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 36.0), egui::Sense::click());
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
+        egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), active, label)
     });
     let hover = motion(ui, &response, "hover", response.hovered());
     let selected = motion(ui, &response, "selected", active);
-    ui.painter().rect_filled(
-        rect.shrink2(Vec2::new(0.0, 4.0)),
-        5,
-        Color32::TRANSPARENT.lerp_to_gamma(SURFACE, hover),
-    );
+    let color = MUTED.lerp_to_gamma(TEXT, selected.max(hover));
+    focus_ring(ui, &response, rect.shrink2(Vec2::new(0.0, 5.0)), 6);
     ui.painter().text(
         rect.left_center() + Vec2::new(10.0, 0.0),
         egui::Align2::LEFT_CENTER,
         label,
-        FontId::proportional(FONT_CONTROL),
-        MUTED.lerp_to_gamma(TEXT, selected),
+        font,
+        color,
     );
     if let Some(count) = count {
+        let area = egui::Rect::from_center_size(
+            egui::pos2(rect.right() - 10.0 - badge / 2.0, rect.center().y),
+            Vec2::new(badge, 17.0),
+        );
+        ui.painter().rect_filled(area, 8, HOVER);
         ui.painter().text(
-            rect.right_center() - Vec2::new(12.0, 0.0),
-            egui::Align2::RIGHT_CENTER,
-            count.to_string(),
-            FontId::monospace(FONT_MICRO),
-            DIM.lerp_to_gamma(ACCENT, selected),
+            area.center(),
+            egui::Align2::CENTER_CENTER,
+            count,
+            FontId::proportional(FONT_MICRO),
+            color,
         );
     }
     if selected > 0.0 {
-        ui.painter().hline(
-            rect.x_range(),
-            rect.bottom() - 1.0,
-            Stroke::new(2.0_f32, ACCENT.gamma_multiply(selected)),
+        let half = (rect.width() / 2.0 - 10.0) * selected;
+        ui.painter().rect_filled(
+            egui::Rect::from_min_max(
+                egui::pos2(rect.center().x - half, rect.bottom() - 2.0),
+                egui::pos2(rect.center().x + half, rect.bottom() + 1.0),
+            ),
+            1,
+            ACCENT,
         );
     }
     response
 }
 
-pub fn brand(painter: &egui::Painter, rect: egui::Rect) {
-    let c = rect.center();
-    painter.rect_filled(rect, 9, ACCENT_BG);
-    painter.circle_filled(c + Vec2::new(-2.0, -2.0), 8.0, ACCENT);
+fn paddle(painter: &egui::Painter, center: egui::Pos2, radius: f32, handle: Vec2) {
+    let handle = handle.normalized();
     painter.line_segment(
-        [c + Vec2::new(3.0, 4.0), c + Vec2::new(8.0, 10.0)],
-        Stroke::new(4.0_f32, ACCENT),
+        [
+            center + handle * radius * 0.8,
+            center + handle * radius * 1.95,
+        ],
+        Stroke::new(radius * 0.52, ACCENT),
     );
-    painter.circle_filled(c + Vec2::new(10.0, -10.0), 3.0, TEXT);
+    painter.circle_filled(center, radius, ACCENT);
+}
+
+pub fn brand(painter: &egui::Painter, rect: egui::Rect) {
+    let unit = rect.width() / 36.0;
+    let c = rect.center();
+    paddle(
+        painter,
+        c + Vec2::new(-3.0, -2.0) * unit,
+        10.5 * unit,
+        Vec2::new(0.75, 0.85),
+    );
+    painter.circle_filled(c + Vec2::new(12.0, -10.0) * unit, 3.5 * unit, TEXT);
+}
+
+/// The splitter between request and response, drawn as the table's net.
+pub fn net(painter: &egui::Painter, rect: egui::Rect, grip: f32) {
+    let mesh = Stroke::new(1.0_f32, TEXT.gamma_multiply(0.09));
+    let tape = rect.top() + 3.0;
+    let mut x = rect.left() + 5.0;
+    while x < rect.right() {
+        painter.vline(x, tape..=rect.bottom(), mesh);
+        x += 5.0;
+    }
+    for y in [tape + 4.0, tape + 8.0] {
+        painter.hline(rect.x_range(), y, mesh);
+    }
+    painter.hline(
+        rect.x_range(),
+        tape,
+        Stroke::new(2.0_f32, TEXT.gamma_multiply(0.38)),
+    );
+    for x in [rect.left(), rect.right()] {
+        painter.rect_filled(
+            egui::Rect::from_center_size(
+                egui::pos2(x, rect.center().y),
+                Vec2::new(4.0, rect.height() + 2.0),
+            ),
+            2,
+            MUTED,
+        );
+    }
+    painter.rect_filled(
+        egui::Rect::from_center_size(egui::pos2(rect.center().x, tape), Vec2::new(40.0, 6.0)),
+        3,
+        MUTED.lerp_to_gamma(ACCENT, grip),
+    );
+}
+
+#[derive(Clone, Copy)]
+pub enum Rally {
+    /// Ball at rest beside the paddle, waiting for a serve.
+    Ready,
+    /// Seconds since the request was sent.
+    Playing(f32),
+    /// The ball stopped at the net.
+    Failed,
+}
+
+/// Height of a shot travelling 0..1 across the table: over the net, one bounce.
+fn shot_height(at: f32) -> f32 {
+    const BOUNCE: f32 = 0.74;
+    const PADDLE: f32 = 0.42;
+    if at < BOUNCE {
+        let s = at / BOUNCE;
+        PADDLE * (1.0 - s) + 2.4 * s * (1.0 - s)
+    } else {
+        let s = (at - BOUNCE) / (1.0 - BOUNCE);
+        PADDLE * s + 0.7 * s * (1.0 - s)
+    }
+}
+
+pub fn rally(ui: &mut egui::Ui, state: Rally) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(260.0, 78.0), egui::Sense::hover());
+    let painter = ui.painter();
+    let table = rect.bottom() - 10.0;
+    let (left, right) = (rect.left() + 26.0, rect.right() - 26.0);
+    let spot = |at: f32, height: f32| {
+        egui::pos2(
+            egui::lerp(left + 12.0..=right - 12.0, at),
+            table - 5.0 - height * 52.0,
+        )
+    };
+    painter.rect_filled(
+        egui::Rect::from_min_max(egui::pos2(left, table), egui::pos2(right, table + 4.0)),
+        1,
+        TEXT.gamma_multiply(0.8),
+    );
+    painter.vline(
+        rect.center().x,
+        table - 17.0..=table,
+        Stroke::new(2.0_f32, MUTED),
+    );
+    for (x, lean) in [(left - 8.0, -0.4), (right + 8.0, 0.4)] {
+        paddle(
+            painter,
+            egui::pos2(x, table - 28.0),
+            10.0,
+            Vec2::new(lean, 1.0),
+        );
+    }
+    const SHOT_SECONDS: f32 = 0.85;
+    let shot = match state {
+        Rally::Playing(seconds) => seconds / SHOT_SECONDS,
+        Rally::Ready | Rally::Failed => 0.0,
+    };
+    let returning = shot as u64 % 2 == 1;
+    let along = |at: f32| spot(if returning { 1.0 - at } else { at }, shot_height(at));
+    let (ball, color) = if matches!(state, Rally::Failed) {
+        (egui::pos2(rect.center().x - 8.0, table - 5.0), RED)
+    } else {
+        for step in 1..26 {
+            painter.circle_filled(along(step as f32 / 26.0), 1.0, DIM.gamma_multiply(0.7));
+        }
+        (along(shot.fract()), TEXT)
+    };
+    painter.circle_filled(ball, 5.0, color);
 }
 
 pub fn code_job(code: &str, json: bool) -> egui::text::LayoutJob {
@@ -521,8 +899,10 @@ pub fn code_job_sized(code: &str, json: bool, size: f32, height: f32) -> egui::t
                 }
             }
             Kind::Number => AMBER,
-            Kind::Literal => Color32::from_rgb(194, 163, 218),
+            Kind::Literal => VIOLET,
             Kind::Template => AMBER,
+            // The fold marker stands in for hidden lines; it is not an error.
+            Kind::Invalid if &code[token.range.clone()] == "…" => DIM,
             Kind::Invalid => RED,
             _ => MUTED,
         };

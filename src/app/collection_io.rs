@@ -1,4 +1,5 @@
 //! Collection transfer dialogs with a non-blocking native macOS file chooser.
+use super::dialogs::{footer_rule, modal_button};
 use crate::{collection, model::Workspace, theme::*};
 use eframe::egui::{self, Align, FontId, Layout, TextEdit, Vec2};
 use std::{
@@ -179,20 +180,14 @@ impl Transfer {
                     }
                 }
                 ui.label(text(
-                    "PingPong or Postman v2 JSON · nested folders become request name prefixes.",
+                    "Accepts PingPong or Postman v2 JSON. Nested folders become request name prefixes.",
                     FONT_SMALL,
                     DIM,
                 ));
             });
         } else {
             ui.add_space(2.0);
-            if ui
-                .checkbox(
-                    &mut self.postman,
-                    text("Postman v2.1 format", FONT_BODY, MUTED),
-                )
-                .changed()
-            {
+            if check_box(ui, &mut self.postman, "Postman v2.1 format", true).changed() {
                 if self.postman {
                     if let Some(base) = self.path.strip_suffix(".pingpong.json") {
                         self.path = format!("{base}.postman_collection.json");
@@ -237,11 +232,11 @@ impl Transfer {
             ui.add_space(4.0);
             ui.label(text(error, FONT_BODY, RED));
         }
-        super::dialogs::footer_rule(ui);
+        footer_rule(ui);
         let mut close = false;
         let mut message = None;
         ui.horizontal(|ui| {
-            if super::dialogs::modal_button(ui, "Cancel", false, false).clicked() {
+            if modal_button(ui, "Cancel", Tone::Quiet).clicked() {
                 close = true;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -254,9 +249,7 @@ impl Transfer {
                 };
                 let ready = self.picker.is_none() && (self.is_import() || !self.content.is_empty());
                 if ui
-                    .add_enabled_ui(ready, |ui| {
-                        super::dialogs::modal_button(ui, label, true, false)
-                    })
+                    .add_enabled_ui(ready, |ui| modal_button(ui, label, Tone::Primary))
                     .inner
                     .clicked()
                 {
@@ -276,9 +269,7 @@ impl Transfer {
                         Err(error) => self.error = Some(error),
                     }
                 }
-                if !self.is_import()
-                    && super::dialogs::modal_button(ui, "Copy JSON", false, false).clicked()
-                {
+                if !self.is_import() && modal_button(ui, "Copy JSON", Tone::Quiet).clicked() {
                     ui.ctx().copy_text(self.content.clone());
                 }
             });

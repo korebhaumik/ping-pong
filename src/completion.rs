@@ -250,7 +250,7 @@ pub fn after_with_caret_height(
             )
             .show(|ui| {
                 ui.set_width(320.0_f32.min(ui.ctx().content_rect().width() - 48.0));
-                ui.label(crate::theme::text("VARIABLES", FONT_MICRO, DIM));
+                ui.label(crate::theme::text("Variables", FONT_SMALL, DIM));
                 egui::ScrollArea::vertical()
                     .max_height(220.0)
                     .show(ui, |ui| {
@@ -281,7 +281,7 @@ pub fn after_with_caret_height(
                                 5,
                                 egui::Color32::TRANSPARENT
                                     .lerp_to_gamma(HOVER, hover)
-                                    .lerp_to_gamma(ACCENT_BG, selected),
+                                    .lerp_to_gamma(SELECTED, selected),
                             );
                             ui.painter()
                                 .with_clip_rect(egui::Rect::from_min_max(
@@ -320,7 +320,7 @@ pub fn after_with_caret_height(
                     });
                 ui.separator();
                 ui.label(crate::theme::text(
-                    "Arrows: navigate    Enter / Tab: insert    Esc: close",
+                    "Enter or Tab to insert, Esc to close",
                     FONT_MICRO,
                     DIM,
                 ));

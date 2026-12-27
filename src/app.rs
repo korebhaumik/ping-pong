@@ -380,14 +380,20 @@ impl PingPong {
     }
 
     fn header(&mut self, ctx: &egui::Context) {
+        let inset = titlebar_inset(ctx);
         egui::TopBottomPanel::top("app_header")
-            .exact_height(64.0)
-            .frame(
-                Frame::new()
-                    .fill(SIDE)
-                    .inner_margin(Margin::symmetric(24, 14)),
-            )
+            .exact_height(HEADER_HEIGHT)
+            .show_separator_line(false)
+            .frame(Frame::new().fill(SIDE).inner_margin(Margin {
+                left: inset as i8,
+                right: 14,
+                top: 0,
+                bottom: 0,
+            }))
             .show(ctx, |ui| {
+                if cfg!(target_os = "macos") {
+                    titlebar_drag(ui);
+                }
                 ui.horizontal_centered(|ui| {
                     if icon_button(
                         ui,
@@ -404,34 +410,28 @@ impl PingPong {
                         self.sidebar_collapsed = !self.sidebar_collapsed;
                     }
                     let (rect, response) =
-                        ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
+                        ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::Button,
+                            ui.is_enabled(),
+                            "About PingPong",
+                        )
+                    });
                     brand(ui.painter(), rect);
                     if response.on_hover_text("About PingPong").clicked() {
                         self.dialog = Some(Dialog::About);
                     }
-                    ui.add_space(2.0);
-                    ui.label(heading("PingPong", FONT_TITLE));
-                    ui.add_space(12.0);
-                    ui.label(text("/", FONT_TITLE, BORDER));
-                    ui.add_space(10.0);
-                    ui.label(text("Personal workspace", FONT_BODY, MUTED));
+                    ui.add(egui::Label::new(heading("PingPong", FONT_SUBTITLE)).selectable(false));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui
-                            .add(egui::Button::new(text("About", FONT_BODY, MUTED)).frame(false))
-                            .clicked()
-                        {
+                        quiet(ui);
+                        if ui.button(text("About", FONT_BODY, MUTED)).clicked() {
                             self.dialog = Some(Dialog::About);
                         }
-                        ui.add_space(16.0);
                         if ui
                             .add_enabled(
                                 self.pending.is_none(),
-                                egui::Button::new(text(
-                                    "{ }  Workspace variables",
-                                    FONT_BODY,
-                                    MUTED,
-                                ))
-                                .frame(false),
+                                egui::Button::new(text("Workspace variables", FONT_BODY, MUTED)),
                             )
                             .clicked()
                         {
@@ -439,67 +439,54 @@ impl PingPong {
                         }
                     });
                 });
-                let edge = ui.max_rect().expand2(Vec2::new(24.0, 14.0));
-                ui.painter()
-                    .hline(edge.x_range(), edge.bottom(), Stroke::new(1.0_f32, BORDER));
             });
     }
 
     fn footer(&self, ctx: &egui::Context) {
         egui::TopBottomPanel::bottom("status_bar")
-            .exact_height(42.0)
+            .exact_height(30.0)
+            .show_separator_line(false)
             .frame(
                 Frame::new()
                     .fill(SIDE)
-                    .inner_margin(Margin::symmetric(24, 10)),
+                    .inner_margin(Margin::symmetric(18, 0)),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
+                    let sending = self.pending.is_some();
                     ui.painter().circle_filled(
                         rect.center(),
-                        2.5,
-                        if self.pending.is_some() {
-                            AMBER
-                        } else {
-                            ACCENT
-                        },
+                        3.0,
+                        if sending { AMBER } else { ACCENT },
                     );
                     ui.label(text(
-                        if self.pending.is_some() {
-                            "Request in flight"
-                        } else {
-                            "Ready when you are"
-                        },
+                        if sending { "Sending" } else { "Ready" },
                         FONT_SMALL,
                         MUTED,
                     ));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        ui.label(text("Send request", FONT_SMALL, MUTED));
-                        ui.label(mono(shortcut("Enter"), FONT_MICRO, DIM));
-                        ui.add_space(12.0);
-                        let (divider, _) =
-                            ui.allocate_exact_size(Vec2::new(1.0, 12.0), Sense::hover());
-                        ui.painter().vline(
-                            divider.center().x,
-                            divider.y_range(),
-                            Stroke::new(1.0_f32, BORDER),
-                        );
-                        ui.add_space(12.0);
                         ui.label(text("Saved on this device", FONT_SMALL, DIM));
                     });
                 });
-                let edge = ui.max_rect().expand2(Vec2::new(24.0, 10.0));
-                ui.painter()
-                    .hline(edge.x_range(), edge.top(), Stroke::new(1.0_f32, BORDER));
             });
     }
 
     fn workspace(&mut self, ctx: &egui::Context) -> SplitLayout {
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(BG).inner_margin(0))
+            .frame(
+                Frame::new()
+                    .fill(SIDE)
+                    .inner_margin(Margin::symmetric(TABLE_MARGIN, 0)),
+            )
             .show(ctx, |ui| {
+                ui.painter().rect(
+                    ui.max_rect(),
+                    12,
+                    BG,
+                    Stroke::new(1.0_f32, BORDER),
+                    egui::StrokeKind::Inside,
+                );
                 let split =
                     split_layout(ui, &mut self.request_height, &mut self.response_collapsed);
                 if split.response.height() >= 200.0 {
@@ -585,7 +572,7 @@ impl eframe::App for PingPong {
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        BG.to_normalized_gamma_f32()
+        SIDE.to_normalized_gamma_f32()
     }
 }
 
@@ -595,8 +582,34 @@ struct SplitLayout {
     response: egui::Rect,
 }
 
+const HEADER_HEIGHT: f32 = 40.0;
+const TABLE_MARGIN: i8 = 8;
 const RESPONSE_BAR_HEIGHT: f32 = 42.0;
 const REQUEST_TOOLBAR_HEIGHT: f32 = 176.0;
+
+/// Room for the macOS traffic lights, which sit inside the header.
+fn titlebar_inset(ctx: &egui::Context) -> f32 {
+    let fullscreen = ctx.input(|input| input.viewport().fullscreen == Some(true));
+    if cfg!(target_os = "macos") && !fullscreen {
+        90.0
+    } else {
+        14.0
+    }
+}
+
+/// The header replaces the native title bar, so it moves and zooms the window.
+fn titlebar_drag(ui: &mut egui::Ui) {
+    let mut area = ui.max_rect();
+    area.min.x = 0.0;
+    let response = ui.interact(area, ui.id().with("titlebar"), Sense::click_and_drag());
+    if response.double_clicked() {
+        let maximized = ui.input(|input| input.viewport().maximized == Some(true));
+        ui.ctx()
+            .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+    } else if response.drag_started_by(egui::PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+}
 
 fn split_layout(ui: &mut egui::Ui, height: &mut f32, collapsed: &mut bool) -> SplitLayout {
     const HANDLE: f32 = 12.0;
@@ -653,14 +666,15 @@ fn split_layout(ui: &mut egui::Ui, height: &mut f32, collapsed: &mut bool) -> Sp
             }
         }
     }
-    let y = area.top() + resolved + HANDLE * 0.5;
     let active = drag.hovered() || drag.dragged() || drag.has_focus();
-    ui.painter()
-        .hline(area.x_range(), y, Stroke::new(1.0_f32, BORDER));
-    ui.painter().rect_filled(
-        egui::Rect::from_center_size(egui::pos2(area.center().x, y), Vec2::new(36.0, 4.0)),
-        2,
-        DIM.lerp_to_gamma(ACCENT, motion(ui, &drag, "hover", active)),
+    let grip = motion(ui, &drag, "hover", active);
+    net(
+        ui.painter(),
+        egui::Rect::from_min_size(
+            egui::pos2(area.left(), area.top() + resolved),
+            Vec2::new(area.width(), HANDLE),
+        ),
+        grip,
     );
     SplitLayout {
         request: egui::Rect::from_min_max(
