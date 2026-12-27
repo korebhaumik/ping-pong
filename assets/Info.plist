@@ -6,7 +6,7 @@
     <key>CFBundleDisplayName</key><string>PingPong</string>
     <key>CFBundleIdentifier</key><string>dev.pingpong.client</string>
     <key>CFBundleVersion</key><string>1</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleShortVersionString</key><string>1.0.0</string>
     <key>CFBundleExecutable</key><string>PingPong</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleIconFile</key><string>PingPong</string>
