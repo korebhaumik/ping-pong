@@ -1,9 +1,7 @@
 //! Response states and virtualized code views. Cache owns laid-out logical lines.
-use super::{PingPong, ResponseTab, centered_state, status_color};
+use super::{PingPong, ResponseTab, centered_state, shortcut, status_color};
 use crate::{model, theme::*};
-use eframe::egui::{
-    self, Align, Align2, Color32, FontId, Frame, Layout, Margin, ScrollArea, Sense, Stroke, Vec2,
-};
+use eframe::egui::{self, Align, Align2, FontId, Layout, ScrollArea, Sense, Stroke, Vec2};
 use std::time::{Duration, Instant};
 
 impl PingPong {
@@ -19,10 +17,12 @@ impl PingPong {
                 r.headers.len(),
             )
         });
+        ui.spacing_mut().item_spacing.y = 0.0;
         ui.horizontal(|ui| {
+            ui.set_min_height(36.0);
             ui.spacing_mut().item_spacing.x = 4.0;
             if self.response_collapsed {
-                ui.label(text("Response", FONT_CONTROL, TEXT));
+                ui.label(heading("Response", FONT_CONTROL));
             } else {
                 if tab(ui, "Body", self.response_tab == ResponseTab::Body, None).clicked() {
                     self.response_tab = ResponseTab::Body;
@@ -64,28 +64,16 @@ impl PingPong {
                 }
                 ui.add_space(8.0);
                 if let Some((status, reason, elapsed, size, _)) = &summary {
-                    ui.label(mono(model::format_size(*size), FONT_SMALL, MUTED));
-                    ui.label(text("·", FONT_BODY, DIM));
-                    ui.label(mono(format!("{elapsed} ms"), FONT_SMALL, MUTED));
-                    ui.add_space(4.0);
-                    pill(
-                        ui,
-                        &format!("{status} {reason}"),
-                        status_color(*status),
-                        ACCENT_BG,
-                    );
-                } else {
-                    ui.label(text(
-                        if self.pending.is_some() {
-                            "SENDING"
-                        } else if self.error.is_some() {
-                            "REQUEST FAILED"
-                        } else {
-                            "RESPONSE"
-                        },
-                        FONT_MICRO,
-                        DIM,
-                    ));
+                    ui.label(text(model::format_size(*size), FONT_BODY, MUTED));
+                    ui.add_space(8.0);
+                    ui.label(text(format!("{elapsed} ms"), FONT_BODY, MUTED));
+                    ui.add_space(8.0);
+                    let status_text = format!("{status} {reason}");
+                    pill(ui, status_text.trim(), status_color(*status));
+                } else if self.pending.is_some() {
+                    ui.label(text("Sending", FONT_BODY, AMBER));
+                } else if self.error.is_some() {
+                    ui.label(text("Failed", FONT_BODY, RED));
                 }
             });
         });
@@ -93,70 +81,40 @@ impl PingPong {
             return;
         }
         line(ui);
+        ui.spacing_mut().item_spacing.y = 8.0;
+        ui.add_space(8.0);
         if let Some(response) = &self.response {
             if self.response_tab == ResponseTab::Body {
                 ui.horizontal(|ui| {
-                    ui.label(mono(
-                        if self.response_json {
-                            "{ } JSON"
-                        } else {
-                            "TEXT"
-                        },
-                        FONT_SMALL,
-                        MUTED,
-                    ));
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let old = self.pretty;
+                    if self.response_json {
+                        let raw = usize::from(!self.pretty);
+                        if let Some(choice) =
+                            segmented(ui, "response_format", &["Pretty", "Raw"], raw, false)
+                        {
+                            self.pretty = choice == 0;
+                        }
+                    } else {
+                        ui.label(text("Plain text", FONT_BODY, MUTED));
+                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
                         if icon_button(ui, Icon::Copy, "Copy response body").clicked() {
                             ctx.copy_text(self.response_text.clone());
                             self.toast = Some(("Response copied".into(), Instant::now()));
                         }
-                        ui.toggle_value(&mut self.wrap_response, text("Wrap", FONT_SMALL, MUTED));
+                        icon_toggle(ui, Icon::Wrap, "Wrap long lines", &mut self.wrap_response);
                         if self.response_json {
-                            if icon_button(ui, Icon::ChevronDown, "Expand all JSON sections")
+                            if icon_button(ui, Icon::UnfoldAll, "Expand all JSON sections")
                                 .clicked()
                             {
                                 self.response_code.expand_all();
                             }
-                            if icon_button(ui, Icon::ChevronUp, "Collapse all JSON sections")
+                            if icon_button(ui, Icon::FoldAll, "Collapse all JSON sections")
                                 .clicked()
                             {
                                 self.response_code.collapse_all();
                             }
-                        }
-                        let old = self.pretty;
-                        if ui
-                            .selectable_label(
-                                !self.pretty || !self.response_json,
-                                text(
-                                    "Raw",
-                                    FONT_SMALL,
-                                    if !self.pretty || !self.response_json {
-                                        TEXT
-                                    } else {
-                                        DIM
-                                    },
-                                ),
-                            )
-                            .clicked()
-                        {
-                            self.pretty = false;
-                        }
-                        if ui
-                            .add_enabled(
-                                self.response_json,
-                                egui::Button::selectable(
-                                    self.pretty && self.response_json,
-                                    text(
-                                        "Pretty",
-                                        FONT_SMALL,
-                                        if self.pretty { ACCENT } else { DIM },
-                                    ),
-                                ),
-                            )
-                            .clicked()
-                        {
-                            self.pretty = true;
                         }
                         if old != self.pretty {
                             self.response_text = if self.pretty {
@@ -170,7 +128,6 @@ impl PingPong {
                     });
                 });
             }
-            ui.add_space(8.0);
             if response.truncated {
                 ui.label(text(
                     "Preview limited to 2 MB. Size shows the bytes retained.",
@@ -184,7 +141,7 @@ impl PingPong {
             if self.response_tab == ResponseTab::Body
                 && let Some(error) = &self.response_json_error
             {
-                ui.label(text(format!("Invalid JSON · {error}"), FONT_SMALL, RED));
+                ui.label(text(format!("Invalid JSON: {error}"), FONT_SMALL, RED));
             }
             if response.redirected {
                 ui.label(text(
@@ -222,9 +179,11 @@ impl PingPong {
                             for (index, (key, value)) in response.headers.iter().enumerate() {
                                 let (row, _) =
                                     ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::hover());
-                                if index % 2 == 1 {
-                                    ui.painter().rect_filled(row, 3, SURFACE);
-                                }
+                                ui.painter().hline(
+                                    row.x_range(),
+                                    row.bottom() - 0.5,
+                                    Stroke::new(1.0_f32, BORDER),
+                                );
                                 let middle = row.left() + (width * 0.28).max(180.0);
                                 let key_rect = egui::Rect::from_min_max(
                                     row.min + Vec2::new(10.0, 9.0),
@@ -235,7 +194,7 @@ impl PingPong {
                                     row.max - Vec2::new(10.0, 9.0),
                                 );
                                 for (rect, value, color) in
-                                    [(key_rect, key, BLUE), (value_rect, value, MUTED)]
+                                    [(key_rect, key, BLUE), (value_rect, value, TEXT)]
                                 {
                                     let mut cell = ui.new_child(
                                         egui::UiBuilder::new()
@@ -254,34 +213,42 @@ impl PingPong {
                 }
             }
         } else if let Some(pending) = &self.pending {
-            centered_state(ui, 112.0, |ui| {
-                ui.add(egui::Spinner::new().size(30.0).color(ACCENT));
-                ui.add_space(15.0);
-                ui.label(text("A little ping, waiting for a pong.", 18.0, TEXT));
-                ui.label(text(
-                    format!(
-                        "Connecting to your API · {:.1}s",
-                        pending.started.elapsed().as_secs_f32()
-                    ),
-                    FONT_BODY,
-                    MUTED,
-                ));
+            let seconds = pending.started.elapsed().as_secs_f32();
+            let animate = ui.style().animation_time > 0.0;
+            centered_state(ui, 150.0, |ui| {
+                if ui.available_height() >= 140.0 {
+                    rally(
+                        ui,
+                        if animate {
+                            Rally::Playing(seconds)
+                        } else {
+                            Rally::Ready
+                        },
+                    );
+                    ui.add_space(8.0);
+                }
+                ui.label(heading("Waiting for a response", 18.0));
+                ui.label(text(format!("{seconds:.1} s"), FONT_BODY, MUTED));
             });
-            ctx.request_repaint_after(Duration::from_millis(100));
+            if animate {
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
         } else if let Some(error) = &self.error {
-            let height = 120.0 + error.lines().count() as f32 * 18.0;
+            let height = 140.0 + error.lines().count() as f32 * 18.0;
             centered_state(ui, height, |ui| {
+                let roomy = ui.available_height() >= 200.0;
                 ScrollArea::vertical()
                     .id_salt("request_error_details")
                     .auto_shrink([false, false])
                     .min_scrolled_height(0.0)
                     .show(ui, |ui| {
-                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
-                        ui.painter()
-                            .circle_stroke(rect.center(), 18.0, Stroke::new(1.0_f32, RED));
-                        draw_icon(ui.painter(), rect.shrink(10.0), Icon::Close, RED);
-                        ui.add_space(10.0);
-                        ui.label(text("That ping didn't make it.", 18.0, TEXT));
+                        if roomy {
+                            rally(ui, Rally::Failed);
+                            ui.add_space(8.0);
+                        }
+                        ui.label(heading("The request failed", 18.0));
                         ui.add(
                             egui::Label::new(text(error, FONT_BODY, MUTED))
                                 .wrap()
@@ -290,50 +257,19 @@ impl PingPong {
                     });
             });
         } else {
-            let height = ui.available_height();
-            let compact = height < 280.0;
-            let tiny = height < 150.0;
-            centered_state(
-                ui,
-                if tiny {
-                    65.0
-                } else if compact {
-                    128.0
-                } else {
-                    226.0
-                },
-                |ui| {
-                    if tiny {
-                        ui.label(heading("Ready for a response", 16.0));
-                        ui.label(text("Send a request to see it here.", FONT_SMALL, MUTED));
-                        return;
-                    }
-                    Frame::new().fill(Color32::from_rgb(25, 28, 26)).stroke(Stroke::new(1.0_f32, BORDER))
-                    .corner_radius(12).inner_margin(if compact { 20 } else { 24 }).show(ui, |ui| {
-                        ui.set_width(350.0_f32.min(ui.available_width()));
-                        ui.with_layout(Layout::top_down(Align::Center), |ui| {
-                            ui.spacing_mut().item_spacing.y = 10.0;
-                            if !compact {
-                                let (rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
-                                brand(ui.painter(), rect);
-                            }
-                            ui.label(heading("Ready for a response", if compact { 18.0 } else { FONT_TITLE }));
-                            ui.add(egui::Label::new(text("Send your request to see the status, headers, and body here.", FONT_BODY, MUTED)).wrap());
-                            if !compact {
-                                ui.horizontal(|ui| {
-                                    let shortcut_width = 145.0;
-                                    ui.add_space(((ui.available_width() - shortcut_width) / 2.0).max(0.0));
-                                    for key in [if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" }, "Enter"] {
-                                        Frame::new().fill(SIDE).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(4).inner_margin(Margin::symmetric(6, 3))
-                                            .show(ui, |ui| { ui.label(mono(key, FONT_MICRO, MUTED)); });
-                                    }
-                                    ui.label(text("to send", FONT_SMALL, DIM));
-                                });
-                            }
-                        });
-                    });
-                },
-            );
+            let roomy = ui.available_height() >= 170.0;
+            centered_state(ui, if roomy { 150.0 } else { 50.0 }, |ui| {
+                if roomy {
+                    rally(ui, Rally::Ready);
+                    ui.add_space(8.0);
+                }
+                ui.label(heading("No response yet", 18.0));
+                ui.label(text(
+                    format!("Press {} to send this request.", shortcut("Enter")),
+                    FONT_BODY,
+                    MUTED,
+                ));
+            });
         }
     }
 }
@@ -368,7 +304,7 @@ pub(super) fn code_view(ui: &mut egui::Ui, document: &mut crate::json::CodeDocum
                                 number.right_center(),
                                 Align2::RIGHT_CENTER,
                                 (index + 1).to_string(),
-                                FontId::monospace(10.0),
+                                FontId::monospace(FONT_MICRO),
                                 DIM,
                             );
                             let (fold, click) = ui.allocate_exact_size(
@@ -522,7 +458,7 @@ fn wrapped_code_view(ui: &mut egui::Ui, document: &mut crate::json::CodeDocument
                     egui::pos2(origin.x + 32.0, top + RESPONSE_LINE_HEIGHT / 2.0),
                     Align2::RIGHT_CENTER,
                     (index + 1).to_string(),
-                    FontId::monospace(10.0),
+                    FontId::monospace(FONT_MICRO),
                     DIM,
                 );
                 let rect = egui::Rect::from_min_size(

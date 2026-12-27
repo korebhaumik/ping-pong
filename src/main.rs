@@ -18,6 +18,10 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("PingPong")
+            // macOS only: the app header doubles as the title bar.
+            .with_fullsize_content_view(true)
+            .with_titlebar_shown(false)
+            .with_title_shown(false)
             .with_inner_size([1380.0, 900.0])
             .with_min_inner_size([960.0, 680.0])
             .with_icon(icon()),

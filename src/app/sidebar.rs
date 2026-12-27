@@ -1,13 +1,14 @@
 //! Saved requests, collections, history, and drag-and-drop navigation.
 use super::{
     Action, Dialog, DraggedRequest, PingPong, SidebarTab, relative_time, shortcut, shorten,
+    status_color,
 };
 use crate::{
     model::{self, Request},
     theme::*,
 };
 use eframe::egui::{
-    self, Align, Color32, FontId, Frame, Layout, Margin, ScrollArea, Sense, Stroke, TextEdit, Vec2,
+    self, Color32, FontId, Frame, Margin, ScrollArea, Sense, Stroke, TextEdit, Vec2,
 };
 
 impl PingPong {
@@ -18,103 +19,74 @@ impl PingPong {
         let mut copy_request = None;
         let mut preview_request = None;
         sidebar_panel(ctx, !self.sidebar_collapsed, |ui| {
-            let edge = ui.max_rect().expand2(Vec2::new(18.0, 20.0));
-            ui.painter()
-                .vline(edge.right(), edge.y_range(), Stroke::new(1.0_f32, BORDER));
             ui.add_enabled_ui(self.pending.is_none(), |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    if sidebar_tab(
-                        ui,
-                        Icon::Folder,
-                        "Collections",
-                        self.sidebar_tab == SidebarTab::Requests,
-                    )
-                    .clicked()
-                    {
-                        self.sidebar_tab = SidebarTab::Requests;
-                    }
-                    if sidebar_tab(
-                        ui,
-                        Icon::Clock,
-                        "History",
-                        self.sidebar_tab == SidebarTab::History,
-                    )
-                    .clicked()
-                    {
-                        self.sidebar_tab = SidebarTab::History;
-                    }
-                });
-                ui.add_space(10.0);
+                let tab = usize::from(self.sidebar_tab == SidebarTab::History);
+                match segmented(ui, "sidebar_tabs", &["Collections", "History"], tab, true) {
+                    Some(0) => self.sidebar_tab = SidebarTab::Requests,
+                    Some(_) => self.sidebar_tab = SidebarTab::History,
+                    None => {}
+                }
+                ui.add_space(4.0);
                 Frame::new()
-                    .fill(SURFACE)
-                    .corner_radius(6)
+                    .fill(BG)
+                    .corner_radius(8)
                     .stroke(Stroke::new(1.0_f32, BORDER))
-                    .inner_margin(Margin::symmetric(10, 7))
+                    .inner_margin(Margin::symmetric(8, 3))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             let (rect, _) =
                                 ui.allocate_exact_size(Vec2::splat(15.0), Sense::hover());
                             draw_icon(ui.painter(), rect, Icon::Search, DIM);
                             let output = TextEdit::singleline(&mut self.search)
-                                .hint_text(text("Find a request...", FONT_BODY, DIM))
+                                .hint_text(text("Find a request", FONT_BODY, DIM))
                                 .frame(false)
-                                .margin(Margin::ZERO)
                                 .desired_width(ui.available_width())
                                 .font(FontId::proportional(FONT_BODY))
                                 .show(ui);
                             crate::editor::paint_caret(ui, &output, FONT_BODY);
                         });
                     });
-                ui.add_space(8.0);
-                if action_button(ui, Icon::Plus, "New request", false, ui.available_width())
-                    .on_hover_text(shortcut("N"))
-                    .clicked()
-                {
-                    next_action = Some(Action::New(self.workspace.draft.collection_id));
-                }
-                ui.add_space(16.0);
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.label(text(
-                        if self.sidebar_tab == SidebarTab::Requests {
-                            "COLLECTIONS"
-                        } else {
-                            "RECENT ACTIVITY"
-                        },
-                        FONT_MICRO,
-                        DIM,
-                    ));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        if self.sidebar_tab == SidebarTab::Requests {
-                            if icon_button(ui, Icon::Plus, "New collection").clicked() {
-                                next_dialog = Some(Dialog::collection(None, ""));
-                            }
-                            if ui
-                                .add(
-                                    egui::Button::new(text("Import", FONT_SMALL, MUTED))
-                                        .min_size(Vec2::new(0.0, 26.0))
-                                        .corner_radius(5),
-                                )
-                                .clicked()
-                            {
-                                next_dialog = Some(Dialog::Transfer(Box::new(
-                                    super::collection_io::Transfer::import(),
-                                )));
-                            }
-                        } else if !self.workspace.history.is_empty()
-                            && icon_button(ui, Icon::Trash, "Clear history").clicked()
-                        {
-                            next_dialog = Some(Dialog::ClearHistory);
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let requests = self.sidebar_tab == SidebarTab::Requests;
+                    let clearable = !requests && !self.workspace.history.is_empty();
+                    let tools = if requests {
+                        64.0
+                    } else if clearable {
+                        32.0
+                    } else {
+                        0.0
+                    };
+                    let size = Vec2::new(ui.available_width() - tools, CONTROL_HEIGHT);
+                    if button(ui, Some(Icon::Plus), "New request", Tone::Quiet, size)
+                        .on_hover_text(shortcut("N"))
+                        .clicked()
+                    {
+                        next_action = Some(Action::New(self.workspace.draft.collection_id));
+                    }
+                    if requests {
+                        if icon_button(ui, Icon::NewFolder, "New collection").clicked() {
+                            next_dialog = Some(Dialog::collection(None, ""));
                         }
-                    });
+                        if icon_button(ui, Icon::Import, "Import collection").clicked() {
+                            next_dialog = Some(Dialog::Transfer(Box::new(
+                                super::collection_io::Transfer::import(),
+                            )));
+                        }
+                    } else if clearable && icon_button(ui, Icon::Trash, "Clear history").clicked() {
+                        next_dialog = Some(Dialog::ClearHistory);
+                    }
                 });
+                ui.add_space(6.0);
                 let search = self.search.to_lowercase();
                 ScrollArea::vertical()
                     .id_salt("request_list")
-                    .max_height((ui.available_height() - 86.0).max(100.0))
+                    .max_height(ui.available_height().max(100.0))
+                    .auto_shrink([false, true])
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 4.0;
+                        ui.spacing_mut().indent = 20.0;
                         if egui::DragAndDrop::has_payload_of_type::<DraggedRequest>(ctx)
                             && let Some(pointer) = ctx.pointer_interact_pos()
                             && ui.clip_rect().contains(pointer)
@@ -169,15 +141,27 @@ impl PingPong {
                                 }
                                 found = true;
                                 let empty = requests.is_empty();
-                                let header = egui::CollapsingHeader::new(text(
-                                    format!("{}   {}", shorten(name, 22), requests.len()),
-                                    12.0,
-                                    TEXT,
+                                let count = requests.len();
+                                let header = egui::CollapsingHeader::new(heading(
+                                    shorten(name, 24),
+                                    FONT_BODY,
                                 ))
+                                .icon(|ui, openness, response| {
+                                    let icon = if openness > 0.5 {
+                                        Icon::ChevronDown
+                                    } else {
+                                        Icon::ChevronRight
+                                    };
+                                    let area = egui::Rect::from_center_size(
+                                        response.rect.center(),
+                                        Vec2::splat(13.0),
+                                    );
+                                    draw_icon(ui.painter(), area, icon, DIM);
+                                })
                                 .id_salt(("collection", id))
                                 .default_open(true)
                                 .open(if search.is_empty() { None } else { Some(true) })
-                                .show(ui, |ui| {
+                                .show_unindented(ui, |ui| {
                                     ui.spacing_mut().item_spacing.y = 3.0;
                                     if empty {
                                         ui.label(text(
@@ -189,7 +173,7 @@ impl PingPong {
                                             } else {
                                                 "No requests yet"
                                             },
-                                            11.0,
+                                            FONT_SMALL,
                                             DIM,
                                         ));
                                     }
@@ -285,7 +269,7 @@ impl PingPong {
                                             }
                                             ui.separator();
                                             if ui
-                                                .button(text("Delete request...", 12.0, RED))
+                                                .button(text("Delete request...", FONT_BODY, RED))
                                                 .clicked()
                                             {
                                                 next_dialog =
@@ -295,6 +279,16 @@ impl PingPong {
                                         });
                                     }
                                 });
+                                ui.painter().text(
+                                    egui::pos2(
+                                        ui.max_rect().right() - 8.0,
+                                        header.header_response.rect.center().y,
+                                    ),
+                                    egui::Align2::RIGHT_CENTER,
+                                    count,
+                                    FontId::proportional(FONT_SMALL),
+                                    DIM,
+                                );
                                 if empty
                                     && let Some(body) = &header.body_response
                                     && body.dnd_hover_payload::<DraggedRequest>().is_some()
@@ -363,7 +357,7 @@ impl PingPong {
                                         }
                                         ui.separator();
                                         if ui
-                                            .button(text("Delete collection...", 12.0, RED))
+                                            .button(text("Delete collection...", FONT_BODY, RED))
                                             .clicked()
                                         {
                                             next_dialog = Some(Dialog::DeleteCollection(id));
@@ -384,12 +378,11 @@ impl PingPong {
                                     continue;
                                 }
                                 found = true;
-                                let note = format!(
-                                    "{} · {}",
-                                    entry.status.map_or("Failed".into(), |s| s.to_string()),
-                                    relative_time(entry.timestamp)
-                                );
-                                let row = request_row(ui, &entry.request, false, Some(&note));
+                                let outcome = Outcome {
+                                    status: entry.status,
+                                    when: relative_time(entry.timestamp),
+                                };
+                                let row = request_row(ui, &entry.request, false, Some(&outcome));
                                 if row.clicked() {
                                     next_action = Some(Action::History(index));
                                 }
@@ -405,33 +398,16 @@ impl PingPong {
                             ui.add_space(16.0);
                             ui.label(text(
                                 if !search.is_empty() {
-                                    "No matching requests."
+                                    "No requests match your search."
                                 } else {
                                     "Sent requests will appear here."
                                 },
-                                12.0,
+                                FONT_BODY,
                                 MUTED,
                             ));
                         }
                     });
             });
-            let bottom = ui.max_rect().bottom();
-            ui.scope_builder(
-                egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(
-                    egui::pos2(ui.min_rect().left(), bottom - 58.0),
-                    egui::pos2(ui.max_rect().right(), bottom),
-                )),
-                |ui| {
-                    line(ui);
-                    ui.add_space(10.0);
-                    ui.label(text("Everything in its place.", FONT_SMALL, MUTED));
-                    ui.label(text(
-                        "Collections, requests, and a little clarity.",
-                        FONT_MICRO,
-                        DIM,
-                    ));
-                },
-            );
         });
         if let Some(payload) = egui::DragAndDrop::payload::<DraggedRequest>(ctx)
             && let Some(request) = self.workspace.requests.iter().find(|r| r.id == payload.0)
@@ -446,7 +422,7 @@ impl PingPong {
                     Frame::new()
                         .fill(SURFACE)
                         .stroke(Stroke::new(1.0_f32, BORDER))
-                        .corner_radius(7)
+                        .corner_radius(8)
                         .inner_margin(Margin::symmetric(12, 8))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
@@ -506,7 +482,15 @@ fn sidebar_panel(ctx: &egui::Context, expanded: bool, add_contents: impl FnOnce(
                 egui::UiBuilder::new()
                     // Preserve the content scope used by the original panel.
                     .id(ui.id())
-                    .max_rect(content_rect - Margin::symmetric(18, 20))
+                    .max_rect(
+                        content_rect
+                            - Margin {
+                                left: 12,
+                                right: 6,
+                                top: 2,
+                                bottom: 4,
+                            },
+                    )
                     .layout(*ui.layout()),
             );
             content.set_clip_rect(viewport);
@@ -514,56 +498,31 @@ fn sidebar_panel(ctx: &egui::Context, expanded: bool, add_contents: impl FnOnce(
         });
 }
 
-fn sidebar_tab(ui: &mut egui::Ui, icon: Icon, label: &str, active: bool) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width().min(106.0), CONTROL_HEIGHT),
-        Sense::click(),
-    );
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
-    });
-    let selected = motion(ui, &response, "selected", active);
-    let hover = motion(ui, &response, "hover", response.hovered());
-    ui.painter().rect_filled(
-        rect,
-        6,
-        Color32::TRANSPARENT
-            .lerp_to_gamma(SURFACE, hover)
-            .lerp_to_gamma(HOVER, selected),
-    );
-    draw_icon(
-        ui.painter(),
-        egui::Rect::from_center_size(rect.left_center() + Vec2::new(16.0, 0.0), Vec2::splat(16.0)),
-        icon,
-        MUTED.lerp_to_gamma(ACCENT, selected),
-    );
-    ui.painter().text(
-        rect.left_center() + Vec2::new(31.0, 0.0),
-        egui::Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(FONT_BODY),
-        MUTED.lerp_to_gamma(TEXT, selected),
-    );
-    response
+struct Outcome {
+    status: Option<u16>,
+    when: String,
 }
 
 fn request_row(
     ui: &mut egui::Ui,
     request: &Request,
     active: bool,
-    note: Option<&str>,
+    outcome: Option<&Outcome>,
 ) -> egui::Response {
-    let height = if note.is_some() { 68.0 } else { 52.0 };
-    let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), height),
-        if note.is_none() {
-            Sense::click_and_drag()
-        } else {
-            Sense::click()
-        },
-    );
+    const METHOD_WIDTH: f32 = 44.0;
+    let (height, sense) = if outcome.is_some() {
+        (48.0, Sense::click())
+    } else {
+        (32.0, Sense::click_and_drag())
+    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), sense);
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &request.name)
+        egui::WidgetInfo::selected(
+            egui::WidgetType::Button,
+            ui.is_enabled(),
+            active,
+            &request.name,
+        )
     });
     let selected = motion(ui, &response, "selected", active);
     let hover = motion(ui, &response, "hover", response.hovered());
@@ -571,65 +530,65 @@ fn request_row(
         rect,
         7,
         Color32::TRANSPARENT
-            .lerp_to_gamma(SURFACE, hover)
-            .lerp_to_gamma(Color32::from_rgb(32, 38, 29), selected),
+            .lerp_to_gamma(BG, hover)
+            .lerp_to_gamma(SELECTED, selected),
     );
-    if selected > 0.0 {
-        ui.painter().vline(
-            rect.left() + 1.0,
-            rect.top() + 12.0..=rect.bottom() - 12.0,
-            Stroke::new(2.0_f32, ACCENT.gamma_multiply(selected)),
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            7,
+            Stroke::new(1.5_f32, ACCENT),
+            egui::StrokeKind::Inside,
         );
     }
-    let left = rect.left() + 12.0;
-    let top = rect.top() + 10.0;
-    let method = if request.method == "DELETE" {
-        "DEL"
-    } else if request.method == "OPTIONS" {
-        "OPT"
-    } else {
-        &request.method
+    let left = rect.left() + 10.0;
+    let first_line = rect.top() + 16.0;
+    let method = match request.method.as_str() {
+        "DELETE" => "DEL",
+        "OPTIONS" => "OPT",
+        method => method,
     };
     ui.painter().text(
-        egui::pos2(left, top + 2.0),
-        egui::Align2::LEFT_TOP,
+        egui::pos2(left, first_line),
+        egui::Align2::LEFT_CENTER,
         method,
         FontId::monospace(FONT_MICRO),
         method_color(&request.method),
     );
-    let name = shorten(&request.name, 20);
-    ui.painter().text(
-        egui::pos2(left + 44.0, top),
-        egui::Align2::LEFT_TOP,
-        name,
+    let name_left = left + METHOD_WIDTH;
+    truncated(
+        ui,
+        egui::pos2(name_left, first_line),
+        &request.name,
         FontId::proportional(FONT_BODY),
-        MUTED.lerp_to_gamma(TEXT, selected),
+        MUTED.lerp_to_gamma(TEXT, selected.max(hover)),
+        rect.right() - 8.0 - name_left,
     );
-    let host = reqwest::Url::parse(&request.url)
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_string))
-        .unwrap_or_else(|| "No URL yet".into());
-    ui.painter().text(
-        egui::pos2(left + 44.0, top + 19.0),
-        egui::Align2::LEFT_TOP,
-        shorten(&host, 24),
-        FontId::proportional(FONT_MICRO),
-        DIM,
-    );
-    if let Some(note) = note {
+    if let Some(outcome) = outcome {
+        let second_line = first_line + 17.0;
+        let (status, color) = outcome
+            .status
+            .map_or(("Failed".into(), RED), |s| (s.to_string(), status_color(s)));
+        let status = ui.painter().text(
+            egui::pos2(name_left, second_line),
+            egui::Align2::LEFT_CENTER,
+            status,
+            FontId::proportional(FONT_SMALL),
+            color,
+        );
         ui.painter().text(
-            egui::pos2(left + 44.0, top + 36.0),
-            egui::Align2::LEFT_TOP,
-            note,
-            FontId::monospace(FONT_MICRO),
+            egui::pos2(status.right() + 8.0, second_line),
+            egui::Align2::LEFT_CENTER,
+            &outcome.when,
+            FontId::proportional(FONT_SMALL),
             DIM,
         );
     }
     response
-        .on_hover_cursor(if note.is_none() {
-            egui::CursorIcon::Grab
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(if request.url.is_empty() {
+            "No URL yet"
         } else {
-            egui::CursorIcon::PointingHand
+            &request.url
         })
-        .on_hover_text(&request.url)
 }

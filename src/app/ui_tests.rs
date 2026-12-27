@@ -155,7 +155,7 @@ fn sidebar_toggle_restores_width_without_changing_requests() {
     h.frame(size, vec![]);
     let (expanded, _) = h.frame(size, vec![]);
     let requests = h.app.workspace.requests.clone();
-    let toggle = egui::pos2(38.0, 32.0);
+    let toggle = egui::pos2(titlebar_inset(&h.ctx) + 14.0, HEADER_HEIGHT / 2.0);
     h.frame(
         size,
         vec![Event::PointerMoved(toggle), button(toggle, true)],
@@ -209,7 +209,8 @@ fn sidebar_drag_reorders_requests_and_moves_them_between_collections() {
     h.frame(size, vec![]);
     let (_, output) = h.frame(size, vec![]);
     let source = sidebar_text_position(&output, "Echo a request");
-    let target = sidebar_text_position(&output, "Get a post");
+    // The upper half of a row drops before it.
+    let target = sidebar_text_position(&output, "Get a post") - Vec2::new(0.0, 6.0);
     drag_sidebar_item(&mut h, size, source, target);
     assert_eq!(h.app.workspace.requests[0].id, 3);
     assert!(h.app.action.is_none());
@@ -925,6 +926,11 @@ fn render_workspace_states() {
     h.app.response_collapsed = true;
     h.app.request_tab = RequestTab::Params;
     h.snapshot(Vec2::new(1380.0, 900.0), "workspace-collapsed");
+    h.app.sidebar_tab = SidebarTab::History;
+    let request = h.app.workspace.draft.clone();
+    for status in [Some(201), Some(404), None] {
+        h.app.workspace.record(request.clone(), status);
+    }
     h.app.request_tab = RequestTab::Authorization;
     h.app.workspace.draft.auth.kind = AuthKind::Bearer;
     h.snapshot(Vec2::new(1380.0, 900.0), "workspace-authorization");
@@ -933,6 +939,18 @@ fn render_workspace_states() {
     h.app.request_height = 340.0;
     h.app.error = Some("Could not connect to the server.\nerror sending request for url (https://jsonplaceholder.typicode.com/posts/1)\nclient error (Connect)\ndns error\nfailed to lookup address information: nodename nor servname provided, or not known".into());
     h.snapshot(Vec2::new(960.0, 680.0), "workspace-network-error");
+    h.app.error = None;
+    let (_sender, receiver) = mpsc::channel();
+    h.app.pending = Some(Pending {
+        receiver,
+        request: h.app.workspace.draft.clone(),
+        started: Instant::now() - Duration::from_millis(300),
+    });
+    h.ctx.style_mut(|style| style.animation_time = 0.14);
+    h.snapshot(Vec2::new(1380.0, 900.0), "workspace-sending");
+    h.app.pending = None;
+    h.app.dialog = Some(Dialog::About);
+    h.snapshot(Vec2::new(960.0, 680.0), "dialog-about");
 }
 
 fn key(key: egui::Key) -> Event {
@@ -1190,7 +1208,7 @@ fn variable_hover_shows_collection_value_and_badges_align_without_local_label() 
     assert!(!output.shapes.iter().any(
         |shape| matches!(&shape.shape,egui::Shape::Text(text) if text.galley.text()=="LOCAL")
     ));
-    let badge = button_text_position(&output, "UNSAVED");
+    let badge = button_text_position(&output, "Unsaved");
     let save = button_text_position(&output, "Save");
     assert!(
         (badge.y - save.y).abs() < 1.5,

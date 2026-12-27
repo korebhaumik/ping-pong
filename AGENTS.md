@@ -77,6 +77,11 @@ useful responsibility, not just to move a few lines out of a file.
 
 ## UI conventions
 
+The workspace (`BG`) is an inset panel on the darker window (`SIDE`), and the splitter is
+drawn as a table-tennis net. `ACCENT` marks the primary action, focus, active tab, and
+success; use `AMBER` and `RED` for other outcomes. On macOS the header doubles as the
+title bar, so leave `titlebar_inset` clear for the window buttons.
+
 Use shared theme helpers, Geomini for UI, and Space Mono for code. Match neighboring
 controls' font sizes, spacing, padding, and color roles. Preserve stable egui IDs
 when moving code: focus, popup state, column resizing, folding, and drag-and-drop

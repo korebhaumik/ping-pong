@@ -22,7 +22,7 @@ Requires Rust 1.88 or newer.
 
 Shortcuts: **⌘/Ctrl + Enter** sends, **⌘/Ctrl + S** saves, **⌘/Ctrl + N** creates a request, **⌘/Ctrl + L** focuses the URL, and **⌘/Ctrl + B** toggles the sidebar.
 
-Use **Import** beside Collections to choose a file or paste JSON. Right-click a collection (including Unfiled) to export it. Imports create a new collection with fresh IDs and preserve the current draft; duplicate names get a numeric suffix. Files include collection variables and credentials, but exclude workspace variables. Postman folders become request-name prefixes; raw bodies and supported auth types are imported, while scripts are never executed.
+Use the import button beside **New request** to choose a file or paste JSON. Right-click a collection (including Unfiled) to export it. Imports create a new collection with fresh IDs and preserve the current draft; duplicate names get a numeric suffix. Files include collection variables and credentials, but exclude workspace variables. Postman folders become request-name prefixes; raw bodies and supported auth types are imported, while scripts are never executed.
 
 cURL paste supports inline URLs, methods, headers, cookies, Basic/Bearer auth, and text/JSON bodies, including common browser quoting. It never executes the command or sends automatically. Unsupported options and file-backed bodies produce an error without changing the draft.
 
